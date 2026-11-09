@@ -1,4 +1,13 @@
 ﻿services:
+  redis:
+    image: redis:7-alpine
+    container_name: openfinance-redis
+    ports:
+      - "6379:6379"
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+
   dev:
     build:
       context: .
@@ -6,10 +15,17 @@
       target: dev
     ports:
       - "5000:8080"
+    depends_on:
+      - redis
+    environment:
+      ConnectionStrings__Redis: redis:6379
     env_file:
       - .env
     volumes:
       - .:/src
       - /src/src/Api/bin
       - /src/src/Api/obj
+
+volumes:
+  redis_data:
 
