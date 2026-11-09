@@ -1,0 +1,15 @@
+﻿services:
+  dev:
+    build:
+      context: .
+      dockerfile: src/Api/Dockerfile
+      target: dev
+    ports:
+      - "5000:8080"
+    env_file:
+      - .env
+    volumes:
+      - .:/src
+      - /src/src/Api/bin
+      - /src/src/Api/obj
+
