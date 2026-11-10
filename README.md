@@ -33,3 +33,98 @@ O **OpenFinanceAdapter** é um serviço simplificado de integração financeira.
 | `GET /api/v1/accounts/{id}/transactions` | Busca o extrato de movimentações da conta com filtro por datas. |
 
 ---
+
+
+#### A. Gerar Token de Conexão
+* **Endpoint:** `POST /api/v1/connect/token`
+* **Envio (Request):**
+  ```json
+  {
+    "userId": "user_12345"
+  }
+  ```
+* **Retorno (Response 200 OK):**
+  ```json
+  {
+    "connectToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
+    "expiresIn": 1800
+  }
+  ```
+
+#### B. Registrar Conexão
+* **Endpoint:** `POST /api/v1/connections`
+* **Envio (Request):**
+  ```json
+  {
+    "userId": "user_12345",
+    "providerItemId": "item_98765"
+  }
+  ```
+* **Retorno (Response 201 Created):**
+  ```json
+  {
+    "connectionId": "conn_abc123",
+    "status": "UPDATED",
+    "createdAt": "2026-11-10T10:00:00Z"
+  }
+  ```
+
+---
+
+
+#### A. Listar Contas
+* **Endpoint:** `GET /api/v1/connections/{connectionId}/accounts`
+* **Retorno (Response 200 OK):**
+  ```json
+  {
+    "connectionId": "conn_abc123",
+    "accounts": [
+      {
+        "id": "acc_334455",
+        "name": "Conta Corrente Principal",
+        "type": "BANK",
+        "subtype": "CHECKING_ACCOUNT",
+        "balance": 2500.75,
+        "currencyCode": "BRL",
+        "accountNumber": "12345-6",
+        "bankName": "Itaú"
+      }
+    ]
+  }
+  ```
+
+---
+
+#### A. Listar Transações de uma Conta
+* **Endpoint:** `GET /api/v1/accounts/{accountId}/transactions?fromDate=2026-11-01&toDate=2026-11-10&page=1`
+* **Retorno (Response 200 OK):**
+  ```json
+  {
+    "accountId": "acc_334455",
+    "page": 1,
+    "pageSize": 20,
+    "total": 2,
+    "items": [
+      {
+        "id": "tx_001",
+        "description": "Pagamento Supermercado",
+        "amount": -154.30,
+        "currencyCode": "BRL",
+        "date": "2026-11-09T14:30:00Z",
+        "paymentMethod": "PIX",
+        "category": "Alimentação"
+      },
+      {
+        "id": "tx_002",
+        "description": "Transferência Recebida",
+        "amount": 500.00,
+        "currencyCode": "BRL",
+        "date": "2026-11-08T09:15:00Z",
+        "paymentMethod": "TED",
+        "category": "Transferências"
+      }
+    ]
+  }
+  ```
+
+---
