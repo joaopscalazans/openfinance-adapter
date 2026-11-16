@@ -1,4 +1,4 @@
-namespace Infrastructure.Pluggy.Authentication;
+namespace Infrastructure.Providers.Pluggy.Authentication;
 
 public interface IPluggyAuthService
 {

@@ -1,5 +1,5 @@
-using Infrastructure.Pluggy.Authentication;
 using Infrastructure.Pluggy.Options;
+using Infrastructure.Providers.Pluggy.Authentication;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -18,29 +18,33 @@ public static class DependencyInjection
                 if (string.IsNullOrWhiteSpace(options.ClientId))
                 {
                     options.ClientId = configuration["CLIENT_ID"]
-                                       ?? configuration["PLUGGY_CLIENT_ID"]
                                        ?? string.Empty;
                 }
 
                 if (string.IsNullOrWhiteSpace(options.ClientSecret))
                 {
                     options.ClientSecret = configuration["CLIENT_SECRET"]
-                                           ?? configuration["PLUGGY_CLIENT_SECRET"]
                                            ?? string.Empty;
                 }
+
+                if (string.IsNullOrWhiteSpace(options.BaseUrl))
+                {
+                    options.BaseUrl = configuration["BASE_URL"]  
+                                      ?? string.Empty;
+                } 
             });
-
-        services.AddStackExchangeRedisCache(options =>
-        {
-            options.Configuration = configuration.GetConnectionString("Redis") ?? "localhost:6379";
-            options.InstanceName = "OpenFinance:";
-        });
-
         services.AddHttpClient<PluggyAuthService>((serviceProvider, httpClient) =>
         {
             var options = serviceProvider.GetRequiredService<IOptions<PluggyOptions>>().Value;
             httpClient.BaseAddress = new Uri(options.BaseUrl);
         });
+
+        services.AddStackExchangeRedisCache(options =>
+        {
+            options.Configuration = configuration.GetConnectionString("Redis") ?? string.Empty;
+            options.InstanceName = "OpenFinance:";
+        });
+        
 
         services.AddScoped<IPluggyAuthService>(sp =>
         {

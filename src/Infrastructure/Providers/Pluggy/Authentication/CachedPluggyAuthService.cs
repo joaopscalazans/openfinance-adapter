@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Caching.Distributed;
 
-namespace Infrastructure.Pluggy.Authentication;
+namespace Infrastructure.Providers.Pluggy.Authentication;
 
 public class CachedPluggyAuthService : IPluggyAuthService
 {
