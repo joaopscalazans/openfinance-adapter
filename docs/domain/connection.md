@@ -8,11 +8,11 @@ A conexão pertence conceitualmente ao **usuário** e à **instituição finance
 
 ### Exemplo prático de fluxo
 
-1. **Início da Conexão:** O usuário escolhe conectar sua conta de uma instituição financeira (ex.: Banco Inter).
-2. **Intermediação:** O `OpenFinanceAdapter` utiliza o provedor externo (ex.: Pluggy) para iniciar e autenticar essa conexão.
-3. **Criação do Vínculo no Provedor:** A Pluggy cria um registro de conexão bancária (*Item*) e retorna seu identificador externo.
-4. **Armazenamento no Adapter:** O `OpenFinanceAdapter` armazena esse identificador associado à sua entidade `Connection`, mantendo a referência do usuário, da instituição financeira conectada e do provedor utilizado.
-5. **Acesso aos Dados:** Posteriormente, o usuário pode consultar suas contas, saldos e transações utilizando a conexão já estabelecida, sem precisar realizar novamente o processo de autenticação enquanto ela estiver ativa.
+1. **Início da Conexão:** O usuário inicia o processo de conexão (criando a `Connection` em estado `PENDING`). Neste momento inicial, a instituição financeira ainda pode não ser conhecida/confirmada.
+2. **Intermediação:** O `OpenFinanceAdapter` utiliza o provedor externo (ex.: Pluggy) para iniciar o widget de autenticação bancária.
+3. **Criação do Vínculo no Provedor:** O usuário escolhe a instituição financeira (ex.: Banco Inter), autentica-se, e a Pluggy cria o vínculo bancário (*Item*), retornando o identificador externo do *Item* e os dados do conector/instituição.
+4. **Ativação e Armazenamento no Adapter:** O `OpenFinanceAdapter` ativa a `Connection` associando o identificador externo do provedor e o identificador confirmado da instituição financeira.
+5. **Acesso aos Dados:** Posteriormente, o usuário pode consultar suas contas, saldos e transações utilizando a conexão já ativa, sem precisar realizar novamente o processo de autenticação.
 
 ---
 
@@ -36,9 +36,9 @@ Connection
 |---|---|
 | `Id` | Identificador interno único da conexão gerado pela aplicação. |
 | `UserId` | Identifica o usuário proprietário da conexão. |
-| `FinancialInstitutionId` | Identifica a instituição financeira conectada (ex.: Banco Inter, Itaú, Nubank). |
+| `FinancialInstitutionId` | Identifica a instituição financeira conectada (ex.: Banco Inter, Itaú, Nubank). Pode ser `null` durante `PENDING`, mas é obrigatório para ativação. |
 | `ProviderId` | Identifica o provedor de Open Finance utilizado como intermediário técnico (ex.: Pluggy). |
-| `ExternalConnectionId` | Identificador da conexão no sistema do provedor (ex.: *Item ID* na Pluggy). É tratado como um identificador opaco pelo domínio. |
+| `ExternalConnectionId` | Identificador da conexão no sistema do provedor (ex.: *Item ID* na Pluggy). É tratado como um identificador opaco pelo domínio. Obrigatório para ativação. |
 | `Status` | Estado atual da conexão dentro do seu ciclo de vida. |
 | `CreatedAt` | Data e hora em que a conexão foi criada. |
 | `UpdatedAt` | Data e hora da última alteração persistida na conexão. |
@@ -54,7 +54,7 @@ A entidade e o domínio são responsáveis por:
 - **Rastreabilidade técnica:** Manter a referência ao provedor utilizado e armazenar o identificador externo da conexão gerado por ele.
 - **Controle de ciclo de vida:** Manter o estado atual da conexão (`Status`) e proteger as regras válidas de transição de estado.
 - **Garantia de invariantes:** Impedir alterações que violem as invariantes da conexão.
-- **Pré-condição de ativação:** Exigir `ExternalConnectionId` válido como pré-condição obrigatória para transição para o estado `ACTIVE`.
+- **Pré-condições de ativação:** Exigir `ExternalConnectionId` e `FinancialInstitutionId` válidos como pré-condições obrigatórias para transição para o estado `ACTIVE`.
 
 O domínio não é responsável por:
 
@@ -68,8 +68,8 @@ O domínio não é responsável por:
 
 ## Decisions
 
-1. **Instituição financeira como parte integrante:** A identificação da instituição financeira conectada (`FinancialInstitutionId`) é elemento conceitual obrigatório de `Connection`, visto que o vínculo existe formalmente entre o usuário e a instituição bancária.
+1. **FinancialInstitutionId na criação:** Uma conexão pode ser criada no estado inicial `PENDING` sem identificador de instituição financeira (`FinancialInstitutionId` nulo), pois a seleção da instituição bancária pode ocorrer durante a interação do usuário no widget do provedor.
 2. **Provedor como intermediário:** O provedor de Open Finance atua exclusivamente como facilitador do canal de acesso. A conexão não pertence ao provedor.
 3. **ExternalConnectionId na criação:** Uma conexão pode ser criada no estado `PENDING` antes que o provedor retorne o identificador externo definitivo. O campo permanece `null` até a confirmação/ativação.
-4. **Condição para ativação:** A presença de um `ExternalConnectionId` válido é obrigatória para mudar o status para `ACTIVE`. Essa validação é aplicada pelo domínio no método `Activate()`.
+4. **Condição para ativação:** A presença conjunta de um `ExternalConnectionId` válido e de um `FinancialInstitutionId` válido é obrigatória para mudar o status para `ACTIVE`. Essa validação é aplicada pelo domínio no método `Activate()`.
 5. **Identificadores:** `UserId`, `FinancialInstitutionId`, `ProviderId` e `ExternalConnectionId` são tratados como identificadores opacos pelo domínio nesta versão.

@@ -34,11 +34,12 @@ Cada um desses identificadores possui semântica e finalidades distintas e nunca
 - A entidade deve proteger suas próprias invariantes; não deve ser possível alterar seu status livremente por atribuição externa ou direta.
 - Transições inválidas disparam exceção de domínio (`InvalidConnectionTransitionException`).
 
-## ExternalConnectionId
+## FinancialInstitutionId e ExternalConnectionId
 
-- `ExternalConnectionId` pode ser `null` quando a conexão for criada no estado inicial `PENDING`.
-- A presença de um `ExternalConnectionId` válido (não nulo e não vazio) é uma pré-condição obrigatória para ativar a conexão (`Activate()`).
-- Após a ativação, `ExternalConnectionId` serve de chave de correlação nas operações de consulta de contas, saldos e movimentações intermediadas pelo provedor.
+- **Na criação (`PENDING`):** Tanto `ExternalConnectionId` quanto `FinancialInstitutionId` podem ser `null` no momento da criação, pois a confirmação da instituição e a geração do registro no provedor ocorrem durante o fluxo de conexão.
+- **Na ativação (`ACTIVE`):** A presença de um `ExternalConnectionId` válido (não nulo e não vazio) e de um `FinancialInstitutionId` válido (não nulo e não vazio) são pré-condições obrigatórias para ativar a conexão (`Activate()`).
+- A tentativa de ativar uma conexão sem que ambos os identificadores estejam presentes e válidos dispara exceção e impede a mudança de status.
+- Após a ativação, ambos os identificadores são preservados para assegurar a rastreabilidade do vínculo.
 
 ## Datas e Auditoria
 

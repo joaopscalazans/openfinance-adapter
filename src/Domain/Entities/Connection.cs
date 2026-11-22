@@ -8,6 +8,7 @@ public sealed class Connection
     // ── Atributos ────────────────────────────────────────────────────────────
     public Guid Id { get; private set; }
     public string UserId { get; private set; } = default!;
+    public string? FinancialInstitutionId { get; private set; }
     public string ProviderId { get; private set; } = default!;
     public string? ExternalConnectionId { get; private set; }
     public ConnectionStatus Status { get; private set; }
@@ -20,14 +21,15 @@ public sealed class Connection
     // ── Factory Method ───────────────────────────────────────────────────────
     /// <summary>
     /// Cria uma nova conexão no estado inicial PENDING.
-    /// A geração do Id e a data de criação são responsabilidade de quem chama,
-    /// conforme decisão da documentação de domínio.
+    /// FinancialInstitutionId pode ser nulo inicialmente caso a instituição ainda não tenha sido confirmada.
+    /// A geração do Id e a data de criação são responsabilidade de quem chama.
     /// </summary>
     public static Connection Create(
         Guid id,
         string userId,
         string providerId,
-        DateTime createdAt)
+        DateTime createdAt,
+        string? financialInstitutionId = null)
     {
         if (string.IsNullOrWhiteSpace(userId))
             throw new ArgumentException("UserId cannot be empty.", nameof(userId));
@@ -39,6 +41,7 @@ public sealed class Connection
         {
             Id = id,
             UserId = userId,
+            FinancialInstitutionId = string.IsNullOrWhiteSpace(financialInstitutionId) ? null : financialInstitutionId,
             ProviderId = providerId,
             ExternalConnectionId = null,
             Status = ConnectionStatus.Pending,
@@ -51,19 +54,36 @@ public sealed class Connection
 
     /// <summary>
     /// Transições permitidas: PENDING → ACTIVE, REQUIRES_REAUTHORIZATION → ACTIVE.
-    /// A presença de ExternalConnectionId é uma regra de negócio obrigatória para ativação.
+    /// A presença de ExternalConnectionId e FinancialInstitutionId são regras de negócio obrigatórias para ativação.
     /// </summary>
-    public void Activate(string externalConnectionId, DateTime updatedAt)
+    public void Activate(string externalConnectionId, string? financialInstitutionId, DateTime updatedAt)
     {
+        var effectiveInstitutionId = !string.IsNullOrWhiteSpace(financialInstitutionId)
+            ? financialInstitutionId
+            : FinancialInstitutionId;
+
         if (string.IsNullOrWhiteSpace(externalConnectionId))
             throw new ArgumentException(
                 "ExternalConnectionId is required to activate a connection.", nameof(externalConnectionId));
 
+        if (string.IsNullOrWhiteSpace(effectiveInstitutionId))
+            throw new ArgumentException(
+                "FinancialInstitutionId is required to activate a connection.", nameof(financialInstitutionId));
+
         EnsureTransitionAllowed(ConnectionStatus.Active);
 
         ExternalConnectionId = externalConnectionId;
+        FinancialInstitutionId = effectiveInstitutionId;
         Status = ConnectionStatus.Active;
         UpdatedAt = updatedAt;
+    }
+
+    /// <summary>
+    /// Sobrecarga para ativação quando o FinancialInstitutionId já foi definido previamente.
+    /// </summary>
+    public void Activate(string externalConnectionId, DateTime updatedAt)
+    {
+        Activate(externalConnectionId, null, updatedAt);
     }
 
     /// <summary>

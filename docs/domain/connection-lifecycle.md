@@ -8,8 +8,8 @@ Uma `Connection` gerencia a validade e a usabilidade do vínculo entre um usuár
 
 | Status | Meaning |
 |---|---|
-| `PENDING` | A conexão foi iniciada pelo usuário, mas ainda não foi confirmada ou ativada junto ao provedor. |
-| `ACTIVE` | A conexão foi estabelecida com sucesso. Enquanto ativa, permite consultas subsequentes de contas, saldos e transações sem necessidade de reautenticação pelo usuário. |
+| `PENDING` | A conexão foi iniciada pelo usuário, mas ainda não foi confirmada ou ativada junto ao provedor. Pode não ter ainda a instituição financeira confirmada. |
+| `ACTIVE` | A conexão foi estabelecida com sucesso, possuindo instituição financeira e identificador externo confirmados. Enquanto ativa, permite consultas subsequentes sem necessidade de reautenticação pelo usuário. |
 | `REQUIRES_REAUTHORIZATION` | A conexão foi interrompida ou expirou permissões (ex.: consentimento vencido, alteração de credenciais bancárias ou MFA requerido) e precisa de nova autorização para voltar a ser utilizada. |
 | `DISCONNECTED` | A conexão com a instituição financeira foi encerrada permanentemente e não pode ser reativada. |
 
@@ -17,7 +17,7 @@ Uma `Connection` gerencia a validade e a usabilidade do vínculo entre um usuár
 
 | Current status | Next status | Meaning |
 |---|---|---|
-| `PENDING` | `ACTIVE` | A conexão foi confirmada com sucesso pelo provedor e ativada. |
+| `PENDING` | `ACTIVE` | A conexão foi confirmada com sucesso pelo provedor e ativada. Exige `ExternalConnectionId` e `FinancialInstitutionId`. |
 | `PENDING` | `DISCONNECTED` | A conexão pendente foi cancelada pelo usuário ou descartada pelo provedor. |
 | `ACTIVE` | `REQUIRES_REAUTHORIZATION` | A conexão passou a exigir uma nova autorização/consentimento do usuário. |
 | `ACTIVE` | `DISCONNECTED` | A conexão foi revogada ou encerrada (pelo usuário ou pela instituição). |
@@ -63,7 +63,7 @@ O domínio define quais transições são válidas, sem se acoplar aos mecanismo
 
 - **Webhooks do provedor:** A infraestrutura pode receber notificações de eventos (ex.: conexão concluída, falha de login, consentimento expirado).
 - **Ações da aplicação:** A camada de aplicação coordena os fluxos de caso de uso e invoca as transições na entidade `Connection`.
-- **Validação de invariantes:** A própria entidade `Connection` garante que a transição solicitada respeita o ciclo de vida e que pré-condições (como a presença de `ExternalConnectionId` para ativação) sejam cumpridas.
+- **Validação de invariantes:** A própria entidade `Connection` garante que a transição solicitada respeita o ciclo de vida e que pré-condições (presença de `ExternalConnectionId` e `FinancialInstitutionId` para ativação) sejam cumpridas.
 
 ## Domain methods
 
@@ -71,7 +71,7 @@ Cada transição de estado é exposta pela entidade `Connection` como um método
 
 | Method | Allowed from | Description |
 |---|---|---|
-| `Activate(externalConnectionId, updatedAt)` | `PENDING`, `REQUIRES_REAUTHORIZATION` | Ativa a conexão. Exige `ExternalConnectionId` não vazio. |
+| `Activate(externalConnectionId, financialInstitutionId, updatedAt)` | `PENDING`, `REQUIRES_REAUTHORIZATION` | Ativa a conexão. Exige `ExternalConnectionId` e `FinancialInstitutionId` válidos (não vazios). |
 | `RequireReauthorization(updatedAt)` | `ACTIVE` | Marca a conexão como pendente de nova autorização. |
 | `Disconnect(updatedAt)` | `PENDING`, `ACTIVE`, `REQUIRES_REAUTHORIZATION` | Encerra a conexão permanentemente. |
 
