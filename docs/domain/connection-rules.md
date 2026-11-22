@@ -2,46 +2,49 @@
 
 Este documento descreve as regras de negócio e as invariantes que uma conexão deve respeitar, independentemente do provedor ou da tecnologia utilizada.
 
-## Ownership
+## Ownership e Vínculo
 
-- Toda conexão deve estar associada a um usuário.
-- Toda conexão deve estar associada a um provedor.
-- A conexão pertence ao usuário identificado em `UserId`.
-- Operações sobre uma conexão devem respeitar a propriedade dessa conexão.
+- Toda conexão representa o vínculo direto de um **usuário** com uma **instituição financeira**.
+- A conexão pertence ao usuário identificado em `UserId` perante a instituição financeira em `FinancialInstitutionId`.
+- O provedor externo de Open Finance não é o proprietário da conexão; ele atua exclusivamente como intermediário técnico de comunicação e obtenção dos dados.
+- Operações sobre uma conexão devem respeitar a titularidade e o contexto de segurança do usuário.
 
-## Provider independence
+## Intermediação e Independência de Provedor
 
-- O domínio reconhece que uma conexão está associada a um provedor.
-- O domínio não precisa conhecer a identidade concreta, o nome ou os detalhes de implementação desse provedor.
-- Particularidades de cada provedor não devem determinar as regras gerais da entidade `Connection`.
+- O domínio reconhece que o vínculo com a instituição financeira foi estabelecido por meio de um provedor específico (`ProviderId`).
+- O domínio não precisa conhecer a identidade concreta, o nome ou os detalhes de implementação de um provedor específico.
+- Particularidades operacionais ou limitações técnicas de cada provedor não devem contaminar as regras gerais da entidade `Connection`.
 
-## Identity
+## Identidade e Distinções
 
-- Toda conexão possui um identificador interno.
-- O identificador externo representa a conexão no sistema do provedor e deve ser tratado como opaco pelo domínio.
-- O identificador interno e o identificador externo possuem finalidades diferentes e não devem ser confundidos.
+- **Identificador Interno (`Id`):** Identificador exclusivo da conexão na aplicação.
+- **Identificador do Usuário (`UserId`):** Identifica o titular e proprietário da conexão.
+- **Identificador da Instituição Financeira (`FinancialInstitutionId`):** Identifica a entidade bancária/financeira com a qual o usuário estabeleceu o vínculo.
+- **Identificador do Provedor (`ProviderId`):** Identifica o serviço parceiro utilizado para intermediar o acesso Open Finance.
+- **Identificador Externo (`ExternalConnectionId`):** Representa o identificador do vínculo no sistema do provedor (ex.: *Item ID*). Deve ser tratado como opaco pelo domínio da aplicação.
 
-## Status integrity
+Cada um desses identificadores possui semântica e finalidades distintas e nunca devem ser confundidos.
+
+## Integridade do Status e Ciclo de Vida
 
 - Toda conexão deve possuir um status válido.
 - Uma conexão recém-criada inicia em `PENDING`.
-- Uma conexão `DISCONNECTED` não pode voltar a um estado ativo.
-- Uma mudança de status só pode ocorrer por uma transição permitida no documento `connection-lifecycle.md`.
-- A entidade deve proteger suas próprias invariantes; não deve ser possível alterar seu status livremente por atribuição externa.
-- Transições inválidas lançam `InvalidConnectionTransitionException`.
+- Uma conexão `DISCONNECTED` é terminal e não pode voltar a nenhum estado ativo.
+- Uma mudança de status só pode ocorrer por meio de uma transição explicitamente permitida no documento `connection-lifecycle.md`.
+- A entidade deve proteger suas próprias invariantes; não deve ser possível alterar seu status livremente por atribuição externa ou direta.
+- Transições inválidas disparam exceção de domínio (`InvalidConnectionTransitionException`).
 
 ## ExternalConnectionId
 
-- `ExternalConnectionId` é `null` quando a conexão é criada em `PENDING`.
-- A presença de um `ExternalConnectionId` válido (não nulo, não vazio) é uma pré-condição obrigatória para ativar a conexão. Essa regra é aplicada pelo domínio no método `Activate()`.
-- Após a ativação, `ExternalConnectionId` passa a identificar a conexão no sistema do provedor e deve ser tratado como opaco pelo domínio.
+- `ExternalConnectionId` pode ser `null` quando a conexão for criada no estado inicial `PENDING`.
+- A presença de um `ExternalConnectionId` válido (não nulo e não vazio) é uma pré-condição obrigatória para ativar a conexão (`Activate()`).
+- Após a ativação, `ExternalConnectionId` serve de chave de correlação nas operações de consulta de contas, saldos e movimentações intermediadas pelo provedor.
 
-## Dates
+## Datas e Auditoria
 
-- `CreatedAt` representa o momento de criação da conexão e não deve ser alterado durante seu ciclo de vida.
-- `UpdatedAt` representa a última atualização persistida da conexão e deve ser atualizado quando houver uma alteração relevante nos seus dados.
-- `UpdatedAt` é atualizado automaticamente pela entidade em cada transição de estado.
+- `CreatedAt` representa o momento de criação da conexão e nunca deve ser alterado após persistido.
+- `UpdatedAt` representa a data/hora da última alteração de estado ou atributo da conexão e deve ser atualizado automaticamente em cada transição de ciclo de vida.
 
-## Open decisions
+## Decisões em Aberto
 
-- Se deve existir alguma restrição de unicidade envolvendo `ProviderId` e `ExternalConnectionId`. Essa regra depende das garantias oferecidas pelo provedor e da política do produto.
+- Definição de regras de unicidade: avaliar política de negócio para permitir ou restringir múltiplas conexões ativas do mesmo usuário para uma mesma instituição financeira através do mesmo provedor.

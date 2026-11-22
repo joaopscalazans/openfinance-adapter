@@ -2,35 +2,37 @@
 
 Este documento descreve os estados possíveis de uma conexão e quais transições são permitidas durante seu ciclo de vida.
 
+Uma `Connection` gerencia a validade e a usabilidade do vínculo entre um usuário e uma instituição financeira, intermediado por um provedor externo de Open Finance.
+
 ## Status
 
 | Status | Meaning |
 |---|---|
-| `PENDING` | A conexão foi iniciada, mas ainda não foi confirmada como ativa. |
-| `ACTIVE` | A conexão foi estabelecida e está disponível para uso. |
-| `REQUIRES_REAUTHORIZATION` | A conexão precisa de uma nova autorização para voltar a ser utilizada normalmente. |
-| `DISCONNECTED` | A conexão foi encerrada e não pode ser reativada. |
+| `PENDING` | A conexão foi iniciada pelo usuário, mas ainda não foi confirmada ou ativada junto ao provedor. |
+| `ACTIVE` | A conexão foi estabelecida com sucesso. Enquanto ativa, permite consultas subsequentes de contas, saldos e transações sem necessidade de reautenticação pelo usuário. |
+| `REQUIRES_REAUTHORIZATION` | A conexão foi interrompida ou expirou permissões (ex.: consentimento vencido, alteração de credenciais bancárias ou MFA requerido) e precisa de nova autorização para voltar a ser utilizada. |
+| `DISCONNECTED` | A conexão com a instituição financeira foi encerrada permanentemente e não pode ser reativada. |
 
 ## Allowed transitions
 
 | Current status | Next status | Meaning |
 |---|---|---|
-| `PENDING` | `ACTIVE` | A conexão foi confirmada. |
-| `PENDING` | `DISCONNECTED` | A conexão pendente foi cancelada ou encerrada. |
-| `ACTIVE` | `REQUIRES_REAUTHORIZATION` | A conexão passou a exigir nova autorização. |
-| `ACTIVE` | `DISCONNECTED` | A conexão foi encerrada. |
-| `REQUIRES_REAUTHORIZATION` | `ACTIVE` | A nova autorização foi concluída e confirmada. |
-| `REQUIRES_REAUTHORIZATION` | `DISCONNECTED` | A conexão foi encerrada. |
+| `PENDING` | `ACTIVE` | A conexão foi confirmada com sucesso pelo provedor e ativada. |
+| `PENDING` | `DISCONNECTED` | A conexão pendente foi cancelada pelo usuário ou descartada pelo provedor. |
+| `ACTIVE` | `REQUIRES_REAUTHORIZATION` | A conexão passou a exigir uma nova autorização/consentimento do usuário. |
+| `ACTIVE` | `DISCONNECTED` | A conexão foi revogada ou encerrada (pelo usuário ou pela instituição). |
+| `REQUIRES_REAUTHORIZATION` | `ACTIVE` | A reautorização foi concluída com sucesso e a conexão voltou a operar. |
+| `REQUIRES_REAUTHORIZATION` | `DISCONNECTED` | A conexão em pendência de reautorização foi encerrada permanentemente. |
 
-Qualquer transição que não esteja listada acima é inválida.
+Qualquer transição que não esteja listada acima é considerada inválida pelo domínio.
 
 ## Terminal state
 
-`DISCONNECTED` é um estado terminal.
+`DISCONNECTED` é um estado terminal:
 
-- Uma conexão desconectada não pode ser reativada.
-- Se o usuário quiser estabelecer uma nova conexão, deverá ser criado um novo registro de `Connection`.
-- O registro anterior permanece desconectado, preservando seu histórico.
+- Uma conexão desconectada não pode ser reativada sob nenhuma circunstância.
+- Caso o usuário deseje restabelecer o acesso à mesma instituição financeira, deverá ser criado um novo registro de `Connection`.
+- O registro anterior permanece desconectado, preservando integridade e histórico de auditoria.
 
 ## Transition diagram
 
@@ -57,15 +59,11 @@ Qualquer transição que não esteja listada acima é inválida.
 
 ## Who causes a transition?
 
-O domínio define quais transições são válidas, mas não precisa conhecer o mecanismo que informa que uma transição deve ocorrer.
+O domínio define quais transições são válidas, sem se acoplar aos mecanismos técnicos que sinalizam tais eventos:
 
-Por exemplo:
-
-- A infraestrutura pode receber e interpretar um webhook.
-- A camada de aplicação coordena o caso de uso e solicita a mudança.
-- A entidade `Connection` valida se a transição solicitada é permitida.
-
-O domínio não deve depender de webhooks, HTTP ou de um provedor específico.
+- **Webhooks do provedor:** A infraestrutura pode receber notificações de eventos (ex.: conexão concluída, falha de login, consentimento expirado).
+- **Ações da aplicação:** A camada de aplicação coordena os fluxos de caso de uso e invoca as transições na entidade `Connection`.
+- **Validação de invariantes:** A própria entidade `Connection` garante que a transição solicitada respeita o ciclo de vida e que pré-condições (como a presença de `ExternalConnectionId` para ativação) sejam cumpridas.
 
 ## Domain methods
 
@@ -77,8 +75,4 @@ Cada transição de estado é exposta pela entidade `Connection` como um método
 | `RequireReauthorization(updatedAt)` | `ACTIVE` | Marca a conexão como pendente de nova autorização. |
 | `Disconnect(updatedAt)` | `PENDING`, `ACTIVE`, `REQUIRES_REAUTHORIZATION` | Encerra a conexão permanentemente. |
 
-Transições não listadas lançam `InvalidConnectionTransitionException`.
-
-## Open decisions
-
-- Definir quais acontecimentos externos podem motivar cada transição. Essa definição deve permanecer independente do mecanismo técnico usado para detectá-los.
+Transições não permitidas disparam `InvalidConnectionTransitionException`.
