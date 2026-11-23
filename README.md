@@ -1,4 +1,4 @@
-# 📄  OpenFinanceAdapter (v0.1)
+# 📄  OpenFinanceAdapter (v0.2)
 
 ## 1. O que é o OpenFinanceAdapter?
 
@@ -27,7 +27,7 @@ O **OpenFinanceAdapter** é um serviço simplificado de integração financeira.
 
 | Funcionalidade | O que o cliente consegue fazer? |
 | :--- | :--- |
-| `POST /api/v1/connect/token` | Solicita permissão/token para abrir o widget de conexão do banco. |
+| `POST /api/v1/connection/init` | Solicita permissão/token para abrir o widget de conexão do banco. |
 | `POST /api/v1/connections` | Confirma e salva a conexão do banco finalizada pelo usuário. |
 | `GET /api/v1/connections/{id}/accounts` | Lista todas as contas do usuário com seus respectivos saldos. |
 | `GET /api/v1/accounts/{id}/transactions` | Busca o extrato de movimentações da conta com filtro por datas. |

@@ -11,7 +11,7 @@ Este documento descreve as regras de negócio e as invariantes que uma conexão 
 
 ## Intermediação e Independência de Provedor
 
-- O domínio reconhece que o vínculo com a instituição financeira foi estabelecido por meio de um provedor específico (`ProviderId`).
+- O domínio reconhece que o vínculo com a instituição financeira é estabelecido por meio de um provedor específico (`ProviderId`), cuja definição é associada durante o ciclo de vida da conexão (no momento da ativação).
 - O domínio não precisa conhecer a identidade concreta, o nome ou os detalhes de implementação de um provedor específico.
 - Particularidades operacionais ou limitações técnicas de cada provedor não devem contaminar as regras gerais da entidade `Connection`.
 
@@ -34,12 +34,12 @@ Cada um desses identificadores possui semântica e finalidades distintas e nunca
 - A entidade deve proteger suas próprias invariantes; não deve ser possível alterar seu status livremente por atribuição externa ou direta.
 - Transições inválidas disparam exceção de domínio (`InvalidConnectionTransitionException`).
 
-## FinancialInstitutionId e ExternalConnectionId
+## Identificadores na Criação e Ativação (ProviderId, FinancialInstitutionId e ExternalConnectionId)
 
-- **Na criação (`PENDING`):** Tanto `ExternalConnectionId` quanto `FinancialInstitutionId` podem ser `null` no momento da criação, pois a confirmação da instituição e a geração do registro no provedor ocorrem durante o fluxo de conexão.
-- **Na ativação (`ACTIVE`):** A presença de um `ExternalConnectionId` válido (não nulo e não vazio) e de um `FinancialInstitutionId` válido (não nulo e não vazio) são pré-condições obrigatórias para ativar a conexão (`Activate()`).
-- A tentativa de ativar uma conexão sem que ambos os identificadores estejam presentes e válidos dispara exceção e impede a mudança de status.
-- Após a ativação, ambos os identificadores são preservados para assegurar a rastreabilidade do vínculo.
+- **Na criação (`PENDING`):** `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId` são nulos no momento da criação, pois a definição da instituição bancária, a confirmação do provedor adequado e a geração do registro externo ocorrem durante o fluxo de conexão conduzido pelo usuário.
+- **Na ativação (`ACTIVE`):** A presença conjunta de um `ProviderId` válido (não nulo e não vazio), de um `ExternalConnectionId` válido (não nulo e não vazio) e de um `FinancialInstitutionId` válido (não nulo e não vazio) são pré-condições obrigatórias para ativar a conexão (`Activate()`).
+- A tentativa de ativar uma conexão sem que todos os três identificadores estejam presentes e válidos dispara exceção e impede a mudança de status.
+- Após a ativação, os três identificadores são preservados para assegurar a rastreabilidade do vínculo.
 
 ## Datas e Auditoria
 
