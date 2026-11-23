@@ -9,7 +9,7 @@ public sealed class Connection
     public Guid Id { get; private set; }
     public string UserId { get; private set; } = default!;
     public string? FinancialInstitutionId { get; private set; }
-    public string ProviderId { get; private set; } = default!;
+    public string? ProviderId { get; private set; }
     public string? ExternalConnectionId { get; private set; }
     public ConnectionStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -21,28 +21,23 @@ public sealed class Connection
     // ── Factory Method ───────────────────────────────────────────────────────
     /// <summary>
     /// Cria uma nova conexão no estado inicial PENDING.
-    /// FinancialInstitutionId pode ser nulo inicialmente caso a instituição ainda não tenha sido confirmada.
-    /// A geração do Id e a data de criação são responsabilidade de quem chama.
+    /// ProviderId, FinancialInstitutionId e ExternalConnectionId iniciam nulos.
+    /// São definidos conjuntamente na ativação via Activate() (doc: connection-rules.md).
     /// </summary>
     public static Connection Create(
         Guid id,
         string userId,
-        string providerId,
-        DateTime createdAt,
-        string? financialInstitutionId = null)
+        DateTime createdAt)
     {
         if (string.IsNullOrWhiteSpace(userId))
             throw new ArgumentException("UserId cannot be empty.", nameof(userId));
-
-        if (string.IsNullOrWhiteSpace(providerId))
-            throw new ArgumentException("ProviderId cannot be empty.", nameof(providerId));
 
         return new Connection
         {
             Id = id,
             UserId = userId,
-            FinancialInstitutionId = string.IsNullOrWhiteSpace(financialInstitutionId) ? null : financialInstitutionId,
-            ProviderId = providerId,
+            FinancialInstitutionId = null,
+            ProviderId = null,
             ExternalConnectionId = null,
             Status = ConnectionStatus.Pending,
             CreatedAt = createdAt,
@@ -54,36 +49,34 @@ public sealed class Connection
 
     /// <summary>
     /// Transições permitidas: PENDING → ACTIVE, REQUIRES_REAUTHORIZATION → ACTIVE.
-    /// A presença de ExternalConnectionId e FinancialInstitutionId são regras de negócio obrigatórias para ativação.
+    /// A presença conjunta de ProviderId, ExternalConnectionId e FinancialInstitutionId
+    /// são pré-condições obrigatórias para ativação (doc: connection-lifecycle.md, connection-rules.md).
     /// </summary>
-    public void Activate(string externalConnectionId, string? financialInstitutionId, DateTime updatedAt)
+    public void Activate(
+        string providerId,
+        string externalConnectionId,
+        string financialInstitutionId,
+        DateTime updatedAt)
     {
-        var effectiveInstitutionId = !string.IsNullOrWhiteSpace(financialInstitutionId)
-            ? financialInstitutionId
-            : FinancialInstitutionId;
+        if (string.IsNullOrWhiteSpace(providerId))
+            throw new ArgumentException(
+                "ProviderId is required to activate a connection.", nameof(providerId));
 
         if (string.IsNullOrWhiteSpace(externalConnectionId))
             throw new ArgumentException(
                 "ExternalConnectionId is required to activate a connection.", nameof(externalConnectionId));
 
-        if (string.IsNullOrWhiteSpace(effectiveInstitutionId))
+        if (string.IsNullOrWhiteSpace(financialInstitutionId))
             throw new ArgumentException(
                 "FinancialInstitutionId is required to activate a connection.", nameof(financialInstitutionId));
 
         EnsureTransitionAllowed(ConnectionStatus.Active);
 
+        ProviderId = providerId;
         ExternalConnectionId = externalConnectionId;
-        FinancialInstitutionId = effectiveInstitutionId;
+        FinancialInstitutionId = financialInstitutionId;
         Status = ConnectionStatus.Active;
         UpdatedAt = updatedAt;
-    }
-
-    /// <summary>
-    /// Sobrecarga para ativação quando o FinancialInstitutionId já foi definido previamente.
-    /// </summary>
-    public void Activate(string externalConnectionId, DateTime updatedAt)
-    {
-        Activate(externalConnectionId, null, updatedAt);
     }
 
     /// <summary>
