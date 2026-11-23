@@ -8,12 +8,11 @@ public class ConnectionLifecycleMatrixTests
 {
     private static Connection CreateConnectionInStatus(ConnectionStatus targetStatus)
     {
+        // Connection.Create não recebe providerId (doc: connection-rules.md)
         var connection = Connection.Create(
             Guid.NewGuid(),
             "user-matrix",
-            "provider-matrix",
-            new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc),
-            "institution-matrix"
+            new DateTime(2026, 1, 1, 8, 0, 0, DateTimeKind.Utc)
         );
 
         switch (targetStatus)
@@ -22,11 +21,12 @@ public class ConnectionLifecycleMatrixTests
                 return connection;
 
             case ConnectionStatus.Active:
-                connection.Activate("ext-id", new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc));
+                // Activate exige providerId, externalConnectionId, financialInstitutionId (doc: connection-lifecycle.md)
+                connection.Activate("provider-matrix", "ext-id", "institution-matrix", new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc));
                 return connection;
 
             case ConnectionStatus.RequiresReauthorization:
-                connection.Activate("ext-id", new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc));
+                connection.Activate("provider-matrix", "ext-id", "institution-matrix", new DateTime(2026, 1, 1, 8, 30, 0, DateTimeKind.Utc));
                 connection.RequireReauthorization(new DateTime(2026, 1, 1, 9, 0, 0, DateTimeKind.Utc));
                 return connection;
 
@@ -42,17 +42,19 @@ public class ConnectionLifecycleMatrixTests
     [Fact]
     public void FullLifecycle_SuccessJourney_ShouldTransitionThroughAllValidStates()
     {
-        // 1. Pending (Creation without institution)
+        // 1. Pending (ProviderId, FinancialInstitutionId e ExternalConnectionId nulos na criação)
         var createdAt = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
-        var connection = Connection.Create(Guid.NewGuid(), "user-full", "provider-full", createdAt);
+        var connection = Connection.Create(Guid.NewGuid(), "user-full", createdAt);
         Assert.Equal(ConnectionStatus.Pending, connection.Status);
+        Assert.Null(connection.ProviderId);
         Assert.Null(connection.ExternalConnectionId);
         Assert.Null(connection.FinancialInstitutionId);
 
-        // 2. Active (First activation with institution identified)
+        // 2. Active (Primeira ativação — todos os 3 identificadores obrigatórios)
         var activatedAt = new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc);
-        connection.Activate("ext-1", "banco-inter", activatedAt);
+        connection.Activate("provider-full", "ext-1", "banco-inter", activatedAt);
         Assert.Equal(ConnectionStatus.Active, connection.Status);
+        Assert.Equal("provider-full", connection.ProviderId);
         Assert.Equal("ext-1", connection.ExternalConnectionId);
         Assert.Equal("banco-inter", connection.FinancialInstitutionId);
         Assert.Equal(activatedAt, connection.UpdatedAt);
@@ -65,15 +67,15 @@ public class ConnectionLifecycleMatrixTests
         Assert.Equal("banco-inter", connection.FinancialInstitutionId);
         Assert.Equal(reauthRequiredAt, connection.UpdatedAt);
 
-        // 4. Active (Reactivation with updated external token/id)
+        // 4. Active (Reativação com novo externalId e providerId — todos 3 obrigatórios)
         var reauthorizedAt = new DateTime(2026, 1, 1, 11, 15, 0, DateTimeKind.Utc);
-        connection.Activate("ext-1-renewed", reauthorizedAt);
+        connection.Activate("provider-full", "ext-1-renewed", "banco-inter", reauthorizedAt);
         Assert.Equal(ConnectionStatus.Active, connection.Status);
         Assert.Equal("ext-1-renewed", connection.ExternalConnectionId);
         Assert.Equal("banco-inter", connection.FinancialInstitutionId);
         Assert.Equal(reauthorizedAt, connection.UpdatedAt);
 
-        // 5. Disconnected (Final termination)
+        // 5. Disconnected (estado terminal)
         var disconnectedAt = new DateTime(2026, 1, 1, 12, 0, 0, DateTimeKind.Utc);
         connection.Disconnect(disconnectedAt);
         Assert.Equal(ConnectionStatus.Disconnected, connection.Status);
@@ -108,7 +110,7 @@ public class ConnectionLifecycleMatrixTests
             switch (attemptedAction)
             {
                 case "Activate":
-                    connection.Activate("any-ext-id", "any-inst", actionTime);
+                    connection.Activate("any-provider", "any-ext-id", "any-inst", actionTime);
                     break;
                 case "RequireReauthorization":
                     connection.RequireReauthorization(actionTime);
