@@ -1,5 +1,10 @@
+using Application.Abstractions.Common;
+using Application.Abstractions.Session;
+using Infrastructure.Common;
+using Infrastructure.Persistence;
 using Infrastructure.Pluggy.Options;
 using Infrastructure.Providers.Pluggy.Authentication;
+using Infrastructure.Session;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -11,6 +16,30 @@ public static class DependencyInjection
 {
     public static IServiceCollection AddInfrastructure(this IServiceCollection services, IConfiguration configuration)
     {
+        var redirectBaseUrl = configuration["Connection:RedirectBaseUrl"];
+        if (string.IsNullOrWhiteSpace(redirectBaseUrl))
+        {
+            throw new InvalidOperationException(
+                "Configuration value 'Connection:RedirectBaseUrl' is required.");
+        }
+
+        RedirectUrlBuilder redirectUrlBuilder;
+        try
+        {
+            redirectUrlBuilder = new RedirectUrlBuilder(redirectBaseUrl);
+        }
+        catch (ArgumentException exception)
+        {
+            throw new InvalidOperationException(
+                "Configuration value 'Connection:RedirectBaseUrl' must be an absolute HTTP or HTTPS URL without a query or fragment.",
+                exception);
+        }
+
+        services.AddPersistence(configuration);
+        services.AddSingleton<ISessionIdGenerator, SessionIdGenerator>();
+        services.AddSingleton<IRedirectUrlBuilder>(redirectUrlBuilder);
+        services.AddScoped<IConnectionSessionRepository, ConnectionSessionRepository>();
+
         services.AddOptions<PluggyOptions>()
             .Bind(configuration.GetSection(PluggyOptions.SectionName))
             .PostConfigure(options =>

@@ -8,6 +8,24 @@
     volumes:
       - redis_data:/data
 
+  postgres:
+    image: postgres:17-alpine
+    container_name: openfinance-postgres
+    ports:
+      - "5432:5432"
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: openfinance
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d openfinance"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
   dev:
     build:
       context: .
@@ -16,9 +34,13 @@
     ports:
       - "5000:8080"
     depends_on:
-      - redis
+      redis:
+        condition: service_started
+      postgres:
+        condition: service_healthy
     environment:
       ConnectionStrings__Redis: redis:6379
+      Postgres__ConnectionString: Host=postgres;Port=5432;Database=openfinance;Username=postgres;Password=postgres
     env_file:
       - .env
     volumes:
@@ -28,4 +50,5 @@
 
 volumes:
   redis_data:
+  postgres_data:
 
