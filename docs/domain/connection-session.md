@@ -8,9 +8,9 @@ A `ConnectionSession` atua como uma credencial efêmera e segura que permite ao 
 
 ### Exemplo prático de fluxo
 
-1. **Geração da Sessão:** O caso de uso `initiate-connection` cria uma `Connection` (em estado `PENDING`) e imediatamente gera uma `ConnectionSession` com status `ACTIVE` e validade de 30 minutos.
+1. **Geração da Sessão:** O fluxo de inicialização ([Initiation Flow](../features/connection/initiation-flow.md)) cria uma `Connection` (em estado `PENDING`) e imediatamente gera uma `ConnectionSession` com status `ACTIVE` e validade de 30 minutos.
 2. **Acesso do Usuário:** A aplicação cliente recebe o identificador da sessão através de uma URL de redirecionamento (ex.: `https://connect.example.com/session/{sessionId}`) e direciona o usuário para a interface web.
-3. **Consumo no Fluxo:** O usuário seleciona sua instituição financeira, autentica-se e, ao confirmar o vínculo externo, a sessão é marcada como `CONSUMED`, cumprindo seu propósito e ativando a respectiva `Connection`.
+3. **Consumo no Fluxo:** O usuário seleciona sua instituição financeira, autentica-se no widget e, após a conclusão da interação (`onSuccess`) e envio dos detalhes à API, a sessão é marcada como `CONSUMED`, cumprindo seu propósito no fluxo web enquanto a `Connection` aguarda a confirmação via webhook para ser ativada.
 4. **Descarte e Invalidade:** Uma sessão consumida (`CONSUMED`), revogada (`REVOKED`) ou que tenha ultrapassado seu tempo de vida (`ExpiresAt`) não pode ser reutilizada sob nenhuma circunstância.
 
 ---
