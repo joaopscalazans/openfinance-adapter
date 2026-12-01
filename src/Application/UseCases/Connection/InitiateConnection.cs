@@ -38,7 +38,7 @@ public class InitiateConnection : IInitiateConnection
         }
 
         var utcNow = _timeProvider.GetUtcNow().UtcDateTime;
-        var newConnection = Domain.Entities.Connection.Create(Guid.NewGuid(), request.UserId, utcNow);
+        var newConnection = Domain.Entities.Connection.Create(request.UserId, utcNow);
 
         var persistedConnection = await _connectionRepository.AddAsync(newConnection, cancellationToken);
 

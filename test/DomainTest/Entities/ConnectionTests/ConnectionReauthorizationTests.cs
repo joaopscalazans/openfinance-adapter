@@ -8,14 +8,12 @@ public class ConnectionReauthorizationTests
 {
     private static Connection CreateActiveConnection(string externalId = "ext-conn-123", string institutionId = "banco-inter")
     {
-        // Connection.Create não recebe providerId (doc: connection-rules.md)
         var connection = Connection.Create(
-            Guid.NewGuid(),
             "user-123",
             new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc)
         );
-        // Activate exige providerId, externalConnectionId, financialInstitutionId (doc: connection-lifecycle.md)
-        connection.Activate("provider-abc", externalId, institutionId, new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc));
+        connection.SetProviderDetails("provider-abc", institutionId, new DateTime(2026, 1, 1, 10, 2, 0, DateTimeKind.Utc));
+        connection.Activate(externalId, new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc));
         return connection;
     }
 
@@ -55,7 +53,6 @@ public class ConnectionReauthorizationTests
     {
         // Arrange
         var connection = Connection.Create(
-            Guid.NewGuid(),
             "user-123",
             DateTime.UtcNow
         );

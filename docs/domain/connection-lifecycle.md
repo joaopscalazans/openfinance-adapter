@@ -17,7 +17,7 @@ Uma `Connection` gerencia a validade e a usabilidade do vínculo entre um usuár
 
 | Current status | Next status | Meaning |
 |---|---|---|
-| `PENDING` | `ACTIVE` | A conexão foi confirmada com sucesso pelo provedor e ativada. Exige `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId`. |
+| `PENDING` | `ACTIVE` | A conexão foi confirmada com sucesso pelo provedor e ativada. Exige `ProviderId` e `FinancialInstitutionId` já preenchidos na entidade e um `ExternalConnectionId` válido. |
 | `PENDING` | `DISCONNECTED` | A conexão pendente foi cancelada pelo usuário ou descartada pelo provedor. |
 | `ACTIVE` | `REQUIRES_REAUTHORIZATION` | A conexão passou a exigir uma nova autorização/consentimento do usuário. |
 | `ACTIVE` | `DISCONNECTED` | A conexão foi revogada ou encerrada (pelo usuário ou pela instituição). |
@@ -63,7 +63,7 @@ O domínio define quais transições são válidas, sem se acoplar aos mecanismo
 
 - **Webhooks do provedor:** A infraestrutura pode receber notificações de eventos (ex.: conexão concluída, falha de login, consentimento expirado).
 - **Ações da aplicação:** A camada de aplicação coordena os fluxos de caso de uso e invoca as transições na entidade `Connection`.
-- **Validação de invariantes:** A própria entidade `Connection` garante que a transição solicitada respeita o ciclo de vida e que pré-condições (presença conjunta de `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId` para ativação) sejam cumpridas.
+- **Validação de invariantes:** A própria entidade `Connection` garante que a transição solicitada respeita o ciclo de vida e que as pré-condições de ativação sejam cumpridas. `Activate(externalConnectionId, updatedAt)` valida internamente se `ProviderId` e `FinancialInstitutionId` armazenados na entidade estão preenchidos e exige um `ExternalConnectionId` válido recebido como parâmetro.
 
 ## Domain methods
 
@@ -71,7 +71,8 @@ Cada transição de estado é exposta pela entidade `Connection` como um método
 
 | Method | Allowed from | Description |
 |---|---|---|
-| `Activate(providerId, externalConnectionId, financialInstitutionId, updatedAt)` | `PENDING`, `REQUIRES_REAUTHORIZATION` | Ativa a conexão. Exige `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId` válidos (não nulos e não vazios). |
+| `SetProviderDetails(providerId, financialInstitutionId, updatedAt)` | `PENDING` | Recebe `ProviderId`, `FinancialInstitutionId` e `UpdatedAt` conjuntamente; não permite preencher apenas um. Mantém o status em `PENDING`, atualiza `UpdatedAt` e pode ser repetida, substituindo ambos os valores anteriores. Após sair de `PENDING`, uma tentativa de preenchimento ou atualização lança `InvalidConnectionOperationException`. |
+| `Activate(externalConnectionId, updatedAt)` | `PENDING`, `REQUIRES_REAUTHORIZATION` | Ativa a conexão. Recebe `ExternalConnectionId` e `UpdatedAt`; valida internamente que `ProviderId` e `FinancialInstitutionId` já armazenados na entidade (lançando `InvalidConnectionOperationException` caso ausentes), bem como o `ExternalConnectionId` recebido, estão preenchidos e válidos (não nulos nem vazios). |
 | `RequireReauthorization(updatedAt)` | `ACTIVE` | Marca a conexão como pendente de nova autorização. |
 | `Disconnect(updatedAt)` | `PENDING`, `ACTIVE`, `REQUIRES_REAUTHORIZATION` | Encerra a conexão permanentemente. |
 

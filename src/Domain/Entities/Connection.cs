@@ -22,10 +22,10 @@ public sealed class Connection
     /// <summary>
     /// Cria uma nova conexão no estado inicial PENDING.
     /// ProviderId, FinancialInstitutionId e ExternalConnectionId iniciam nulos.
-    /// São definidos conjuntamente na ativação via Activate() (doc: connection-rules.md).
+    /// ProviderId e FinancialInstitutionId são definidos conjuntamente via SetProviderDetails()
+    /// antes da ativação (doc: connection-rules.md).
     /// </summary>
     public static Connection Create(
-        Guid id,
         string userId,
         DateTime createdAt)
     {
@@ -34,7 +34,7 @@ public sealed class Connection
 
         return new Connection
         {
-            Id = id,
+            Id = Guid.NewGuid(),
             UserId = userId,
             FinancialInstitutionId = null,
             ProviderId = null,
@@ -48,33 +48,51 @@ public sealed class Connection
     // ── Transições de estado ─────────────────────────────────────────────────
 
     /// <summary>
-    /// Transições permitidas: PENDING → ACTIVE, REQUIRES_REAUTHORIZATION → ACTIVE.
-    /// A presença conjunta de ProviderId, ExternalConnectionId e FinancialInstitutionId
-    /// são pré-condições obrigatórias para ativação (doc: connection-lifecycle.md, connection-rules.md).
+    /// Preenche ou atualiza conjuntamente ProviderId e FinancialInstitutionId enquanto a conexão está PENDING.
+    /// Mantém o status em PENDING e atualiza UpdatedAt (doc: connection-lifecycle.md, connection-rules.md).
     /// </summary>
-    public void Activate(
+    public void SetProviderDetails(
         string providerId,
-        string externalConnectionId,
         string financialInstitutionId,
         DateTime updatedAt)
     {
+        if (Status != ConnectionStatus.Pending)
+            throw new InvalidConnectionOperationException(
+                $"Cannot set provider details when connection status is '{Status}'.");
+
         if (string.IsNullOrWhiteSpace(providerId))
             throw new ArgumentException(
-                "ProviderId is required to activate a connection.", nameof(providerId));
+                "ProviderId is required.", nameof(providerId));
 
+        if (string.IsNullOrWhiteSpace(financialInstitutionId))
+            throw new ArgumentException(
+                "FinancialInstitutionId is required.", nameof(financialInstitutionId));
+
+        ProviderId = providerId;
+        FinancialInstitutionId = financialInstitutionId;
+        UpdatedAt = updatedAt;
+    }
+
+    /// <summary>
+    /// Transições permitidas: PENDING → ACTIVE, REQUIRES_REAUTHORIZATION → ACTIVE.
+    /// Valida que ProviderId e FinancialInstitutionId já estão preenchidos na entidade e exige
+    /// um ExternalConnectionId válido (doc: connection-lifecycle.md, connection-rules.md).
+    /// </summary>
+    public void Activate(
+        string externalConnectionId,
+        DateTime updatedAt)
+    {
         if (string.IsNullOrWhiteSpace(externalConnectionId))
             throw new ArgumentException(
                 "ExternalConnectionId is required to activate a connection.", nameof(externalConnectionId));
 
-        if (string.IsNullOrWhiteSpace(financialInstitutionId))
-            throw new ArgumentException(
-                "FinancialInstitutionId is required to activate a connection.", nameof(financialInstitutionId));
-
         EnsureTransitionAllowed(ConnectionStatus.Active);
 
-        ProviderId = providerId;
+        if (string.IsNullOrWhiteSpace(ProviderId) || string.IsNullOrWhiteSpace(FinancialInstitutionId))
+            throw new InvalidConnectionOperationException(
+                "ProviderId and FinancialInstitutionId must be set before activating a connection.");
+
         ExternalConnectionId = externalConnectionId;
-        FinancialInstitutionId = financialInstitutionId;
         Status = ConnectionStatus.Active;
         UpdatedAt = updatedAt;
     }

@@ -32,7 +32,7 @@ O OpenFinanceAdapter recebe a solicitação e executa as seguintes operações:
 2. Persiste a conexão no banco de dados.
 3. Cria uma entidade `ConnectionSession` com status `ACTIVE` associada à conexão e a armazena no Redis com TTL de 30 minutos.
 
-A instituição financeira e o provedor de Open Finance não são conhecidos neste momento. A instituição é escolhida pelo usuário durante a interação com o fluxo web, e o provedor apropriado é definido posteriormente, durante a ativação da conexão.
+A instituição financeira e o provedor de Open Finance não são conhecidos neste momento. A instituição é escolhida pelo usuário durante a interação com o fluxo web. Antes da ativação, enquanto a conexão ainda está `PENDING`, `ProviderId` e `FinancialInstitutionId` são preenchidos conjuntamente via `SetProviderDetails(providerId, financialInstitutionId, updatedAt)`. Essa operação mantém o status em `PENDING`, atualiza `UpdatedAt` e permite substituir os dois valores em chamadas repetidas; ela não ativa a conexão.
 
 ### 3. Session Creation
 
@@ -104,7 +104,7 @@ Ao finalizar a operação:
 
 A criação da conexão não significa que uma instituição financeira já foi conectada nem que um provedor específico foi fixado.
 
-O processo de definição do provedor, vínculo externo e ativação acontece posteriormente, após a confirmação no fluxo de autenticação.
+O preenchimento do provedor e da instituição, a definição do vínculo externo e a ativação acontecem posteriormente, após a confirmação no fluxo de autenticação. O preenchimento dos dois primeiros detalhes ocorre antes da ativação, que valida os valores armazenados na entidade e exige também o `ExternalConnectionId`.
 
 ---
 

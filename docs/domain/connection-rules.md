@@ -11,7 +11,7 @@ Este documento descreve as regras de negócio e as invariantes que uma conexão 
 
 ## Intermediação e Independência de Provedor
 
-- O domínio reconhece que o vínculo com a instituição financeira é estabelecido por meio de um provedor específico (`ProviderId`), cuja definição é associada durante o ciclo de vida da conexão (no momento da ativação).
+- O domínio reconhece que o vínculo com a instituição financeira é estabelecido por meio de um provedor específico (`ProviderId`), cuja definição é associada durante o ciclo de vida da conexão, antes da ativação.
 - O domínio não precisa conhecer a identidade concreta, o nome ou os detalhes de implementação de um provedor específico.
 - Particularidades operacionais ou limitações técnicas de cada provedor não devem contaminar as regras gerais da entidade `Connection`.
 
@@ -34,17 +34,18 @@ Cada um desses identificadores possui semântica e finalidades distintas e nunca
 - A entidade deve proteger suas próprias invariantes; não deve ser possível alterar seu status livremente por atribuição externa ou direta.
 - Transições inválidas disparam exceção de domínio (`InvalidConnectionTransitionException`).
 
-## Identificadores na Criação e Ativação (ProviderId, FinancialInstitutionId e ExternalConnectionId)
+## Identificadores na Criação, Preenchimento e Ativação
 
-- **Na criação (`PENDING`):** `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId` são nulos no momento da criação, pois a definição da instituição bancária, a confirmação do provedor adequado e a geração do registro externo ocorrem durante o fluxo de conexão conduzido pelo usuário.
-- **Na ativação (`ACTIVE`):** A presença conjunta de um `ProviderId` válido (não nulo e não vazio), de um `ExternalConnectionId` válido (não nulo e não vazio) e de um `FinancialInstitutionId` válido (não nulo e não vazio) são pré-condições obrigatórias para ativar a conexão (`Activate()`).
-- A tentativa de ativar uma conexão sem que todos os três identificadores estejam presentes e válidos dispara exceção e impede a mudança de status.
+- **Na criação (`PENDING`):** `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId` são nulos no momento da criação.
+- **No preenchimento (`PENDING`):** `SetProviderDetails(providerId, financialInstitutionId, updatedAt)` recebe e preenche conjuntamente `ProviderId` e `FinancialInstitutionId`. Não é permitido preencher apenas um deles. A operação não altera o status da conexão, atualiza `UpdatedAt` e pode ser repetida enquanto a conexão permanecer `PENDING`; cada chamada substitui os valores anteriores dos dois identificadores. Após a conexão sair de `PENDING`, novas tentativas de preenchimento ou atualização lançam `InvalidConnectionOperationException`.
+- **Na ativação (`ACTIVE`):** `Activate(externalConnectionId, updatedAt)` recebe `ExternalConnectionId` e `UpdatedAt`. Antes de ativar, valida internamente se `ProviderId` e `FinancialInstitutionId`, já armazenados nos atributos da entidade, estão preenchidos e válidos (não nulos nem vazios), lançando `InvalidConnectionOperationException` caso não estejam, além de validar o `ExternalConnectionId` recebido.
+- A tentativa de ativar uma conexão sem que os três identificadores estejam presentes e válidos dispara exceção e impede a mudança de status.
 - Após a ativação, os três identificadores são preservados para assegurar a rastreabilidade do vínculo.
 
 ## Datas e Auditoria
 
 - `CreatedAt` representa o momento de criação da conexão e nunca deve ser alterado após persistido.
-- `UpdatedAt` representa a data/hora da última alteração de estado ou atributo da conexão e deve ser atualizado automaticamente em cada transição de ciclo de vida.
+- `UpdatedAt` representa a data/hora da última alteração de estado ou atributo da conexão e deve ser atualizado em cada transição de ciclo de vida e em cada preenchimento bem-sucedido de `ProviderId` e `FinancialInstitutionId`.
 
 ## Decisões em Aberto
 

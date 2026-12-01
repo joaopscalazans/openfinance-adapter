@@ -8,9 +8,7 @@ public class ConnectionDisconnectionTests
 {
     private static Connection CreatePendingConnection()
     {
-        // Connection.Create não recebe providerId (doc: connection-rules.md)
         return Connection.Create(
-            Guid.NewGuid(),
             "user-123",
             new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc)
         );
@@ -19,8 +17,8 @@ public class ConnectionDisconnectionTests
     private static Connection CreateActiveConnection()
     {
         var connection = CreatePendingConnection();
-        // Activate exige providerId, externalConnectionId, financialInstitutionId (doc: connection-lifecycle.md)
-        connection.Activate("provider-abc", "ext-conn-123", "itau", new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc));
+        connection.SetProviderDetails("provider-abc", "itau", new DateTime(2026, 1, 1, 10, 2, 0, DateTimeKind.Utc));
+        connection.Activate("ext-conn-123", new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc));
         return connection;
     }
 
@@ -95,15 +93,16 @@ public class ConnectionDisconnectionTests
     public void Disconnect_ShouldPreserveIdentifiersAndCreatedAt()
     {
         // Arrange
-        var id = Guid.NewGuid();
         var userId = "user-preserve";
         var createdAt = new DateTime(2026, 1, 1, 9, 0, 0, DateTimeKind.Utc);
         const string providerId = "pluggy";
         const string externalId = "ext-conn-preserve";
         const string institutionId = "banco-inter-preserve";
 
-        var connection = Connection.Create(id, userId, createdAt);
-        connection.Activate(providerId, externalId, institutionId, new DateTime(2026, 1, 1, 9, 30, 0, DateTimeKind.Utc));
+        var connection = Connection.Create(userId, createdAt);
+        var id = connection.Id;
+        connection.SetProviderDetails(providerId, institutionId, new DateTime(2026, 1, 1, 9, 15, 0, DateTimeKind.Utc));
+        connection.Activate(externalId, new DateTime(2026, 1, 1, 9, 30, 0, DateTimeKind.Utc));
 
         var disconnectedAt = new DateTime(2026, 1, 2, 10, 0, 0, DateTimeKind.Utc);
 

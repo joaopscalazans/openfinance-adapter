@@ -8,28 +8,27 @@ public class ConnectionActivationTests
 {
     private static Connection CreatePendingConnection(DateTime? createdAt = null)
     {
-        // Connection.Create não recebe providerId — ele nasce nulo (doc: connection-rules.md)
         return Connection.Create(
-            Guid.NewGuid(),
             "user-123",
             createdAt ?? new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc)
         );
     }
 
     [Fact]
-    public void Activate_FromPendingWithAllRequiredParameters_ShouldTransitionToActive()
+    public void Activate_FromPendingWithProviderDetailsSet_ShouldTransitionToActive()
     {
         // Arrange
         var createdAt = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
         var connection = CreatePendingConnection(createdAt);
-        var updatedAt = new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc);
         var providerId = "pluggy";
-        var externalId = "ext-conn-999";
         var institutionId = "banco-inter";
+        connection.SetProviderDetails(providerId, institutionId, new DateTime(2026, 1, 1, 10, 2, 0, DateTimeKind.Utc));
+
+        var updatedAt = new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc);
+        var externalId = "ext-conn-999";
 
         // Act
-        // Activate exige os 4 parâmetros: providerId, externalConnectionId, financialInstitutionId, updatedAt (doc: connection-lifecycle.md)
-        connection.Activate(providerId, externalId, institutionId, updatedAt);
+        connection.Activate(externalId, updatedAt);
 
         // Assert
         Assert.Equal(ConnectionStatus.Active, connection.Status);
@@ -40,24 +39,21 @@ public class ConnectionActivationTests
         Assert.Equal(createdAt, connection.CreatedAt);
     }
 
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Activate_WhenProviderIdIsNullOrWhiteSpace_ShouldThrowArgumentException(string? invalidProviderId)
+    [Fact]
+    public void Activate_FromPendingWithoutProviderDetails_ShouldThrowInvalidConnectionOperationException()
     {
         // Arrange
         var connection = CreatePendingConnection();
         var updatedAt = DateTime.UtcNow;
 
         // Act & Assert
-        var exception = Assert.Throws<ArgumentException>(() =>
-            connection.Activate(invalidProviderId!, "ext-123", "banco-inter", updatedAt)
+        var exception = Assert.Throws<InvalidConnectionOperationException>(() =>
+            connection.Activate("ext-123", updatedAt)
         );
 
-        Assert.Equal("providerId", exception.ParamName);
-        Assert.Contains("ProviderId is required to activate a connection.", exception.Message);
+        Assert.Contains("ProviderId and FinancialInstitutionId must be set", exception.Message);
         Assert.Equal(ConnectionStatus.Pending, connection.Status);
+        Assert.Null(connection.ExternalConnectionId);
     }
 
     [Theory]
@@ -68,38 +64,17 @@ public class ConnectionActivationTests
     {
         // Arrange
         var connection = CreatePendingConnection();
-        var updatedAt = DateTime.UtcNow;
+        connection.SetProviderDetails("pluggy", "banco-inter", DateTime.UtcNow);
+        var updatedAt = DateTime.UtcNow.AddMinutes(1);
 
         // Act & Assert
         var exception = Assert.Throws<ArgumentException>(() =>
-            connection.Activate("pluggy", invalidExternalId!, "banco-inter", updatedAt)
+            connection.Activate(invalidExternalId!, updatedAt)
         );
 
         Assert.Equal("externalConnectionId", exception.ParamName);
         Assert.Contains("ExternalConnectionId is required to activate a connection.", exception.Message);
         Assert.Equal(ConnectionStatus.Pending, connection.Status);
-    }
-
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("   ")]
-    public void Activate_WhenFinancialInstitutionIdIsNullOrWhiteSpace_ShouldThrowArgumentException(string? invalidInstitutionId)
-    {
-        // Arrange
-        var connection = CreatePendingConnection();
-        var updatedAt = DateTime.UtcNow;
-
-        // Act & Assert
-        var exception = Assert.Throws<ArgumentException>(() =>
-            connection.Activate("pluggy", "ext-123", invalidInstitutionId!, updatedAt)
-        );
-
-        Assert.Equal("financialInstitutionId", exception.ParamName);
-        Assert.Contains("FinancialInstitutionId is required to activate a connection.", exception.Message);
-        Assert.Equal(ConnectionStatus.Pending, connection.Status);
-        Assert.Null(connection.ExternalConnectionId);
-        Assert.Null(connection.FinancialInstitutionId);
     }
 
     [Fact]
@@ -108,14 +83,15 @@ public class ConnectionActivationTests
         // Arrange
         var createdAt = new DateTime(2026, 1, 1, 10, 0, 0, DateTimeKind.Utc);
         var connection = CreatePendingConnection(createdAt);
-        connection.Activate("pluggy", "ext-conn-1", "banco-inter", new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc));
+        connection.SetProviderDetails("pluggy", "banco-inter", new DateTime(2026, 1, 1, 10, 2, 0, DateTimeKind.Utc));
+        connection.Activate("ext-conn-1", new DateTime(2026, 1, 1, 10, 5, 0, DateTimeKind.Utc));
         connection.RequireReauthorization(new DateTime(2026, 1, 1, 11, 0, 0, DateTimeKind.Utc));
 
         var reauthorizedAt = new DateTime(2026, 1, 1, 11, 30, 0, DateTimeKind.Utc);
         var newExternalId = "ext-conn-reauthorized";
 
         // Act
-        connection.Activate("pluggy", newExternalId, "banco-inter", reauthorizedAt);
+        connection.Activate(newExternalId, reauthorizedAt);
 
         // Assert
         Assert.Equal(ConnectionStatus.Active, connection.Status);
@@ -131,11 +107,12 @@ public class ConnectionActivationTests
     {
         // Arrange
         var connection = CreatePendingConnection();
-        connection.Activate("pluggy", "ext-conn-1", "banco-inter", DateTime.UtcNow);
+        connection.SetProviderDetails("pluggy", "banco-inter", DateTime.UtcNow);
+        connection.Activate("ext-conn-1", DateTime.UtcNow.AddMinutes(1));
 
         // Act & Assert
         var exception = Assert.Throws<InvalidConnectionTransitionException>(() =>
-            connection.Activate("pluggy", "ext-conn-2", "banco-inter", DateTime.UtcNow.AddMinutes(5))
+            connection.Activate("ext-conn-2", DateTime.UtcNow.AddMinutes(5))
         );
 
         Assert.Contains("Invalid status transition from 'Active' to 'Active'.", exception.Message);
@@ -150,7 +127,7 @@ public class ConnectionActivationTests
 
         // Act & Assert
         var exception = Assert.Throws<InvalidConnectionTransitionException>(() =>
-            connection.Activate("pluggy", "ext-conn-1", "banco-inter", DateTime.UtcNow.AddMinutes(1))
+            connection.Activate("ext-conn-1", DateTime.UtcNow.AddMinutes(1))
         );
 
         Assert.Contains("Invalid status transition from 'Disconnected' to 'Active'.", exception.Message);

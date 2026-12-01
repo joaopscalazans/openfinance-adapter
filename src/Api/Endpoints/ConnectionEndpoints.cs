@@ -7,7 +7,7 @@ public static class ConnectionEndpoints
 {
     public static RouteGroupBuilder MapConnectionEndpoints(this IEndpointRouteBuilder endpoints)
     {
-        var group = endpoints.MapGroup("/api/v1/connections");
+        var group = endpoints.MapGroup("/connections");
 
         group.MapPost("/init", InitiateConnectionAsync)
             .WithName("InitiateConnection");

@@ -17,6 +17,7 @@ if (app.Environment.IsDevelopment())
 }
 
 app.UseHttpsRedirection();
-app.MapConnectionEndpoints();
+var api = app.MapGroup("/api/v1");
+api.MapConnectionEndpoints();
 app.Run();
 

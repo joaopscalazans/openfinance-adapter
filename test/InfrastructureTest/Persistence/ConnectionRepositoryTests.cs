@@ -10,9 +10,9 @@ public class ConnectionRepositoryTests
     public async Task AddAsync_WhenConnectionIsPending_ShouldPersistConnection()
     {
         await using var factory = new SqliteDbContextFactory();
-        var id = Guid.NewGuid();
         var createdAt = new DateTime(2026, 11, 24, 15, 0, 0, DateTimeKind.Utc);
-        var connection = Connection.Create(id, "user-123", createdAt);
+        var connection = Connection.Create("user-123", createdAt);
+        var id = connection.Id;
 
         await using (var writeContext = factory.CreateContext())
         {
@@ -41,11 +41,12 @@ public class ConnectionRepositoryTests
     public async Task AddAsync_WhenConnectionIsActivated_ShouldPersistProviderAndInstitutionFields()
     {
         await using var factory = new SqliteDbContextFactory();
-        var id = Guid.NewGuid();
         var createdAt = new DateTime(2026, 11, 24, 15, 0, 0, DateTimeKind.Utc);
         var updatedAt = createdAt.AddMinutes(5);
-        var connection = Connection.Create(id, "user-456", createdAt);
-        connection.Activate("pluggy", "item-789", "inst-001", updatedAt);
+        var connection = Connection.Create("user-456", createdAt);
+        var id = connection.Id;
+        connection.SetProviderDetails("pluggy", "inst-001", createdAt.AddMinutes(2));
+        connection.Activate("item-789", updatedAt);
 
         await using (var writeContext = factory.CreateContext())
         {
@@ -80,9 +81,9 @@ public class ConnectionRepositoryTests
     public async Task GetByIdAsync_WhenConnectionExists_ShouldReturnPersistedConnection()
     {
         await using var factory = new SqliteDbContextFactory();
-        var id = Guid.NewGuid();
         var createdAt = new DateTime(2026, 11, 24, 16, 0, 0, DateTimeKind.Utc);
-        var connection = Connection.Create(id, "user-get", createdAt);
+        var connection = Connection.Create("user-get", createdAt);
+        var id = connection.Id;
 
         await using (var seedContext = factory.CreateContext())
         {
@@ -116,9 +117,9 @@ public class ConnectionRepositoryTests
     public async Task DeleteAsync_WhenConnectionExists_ShouldRemoveFromDatabase()
     {
         await using var factory = new SqliteDbContextFactory();
-        var id = Guid.NewGuid();
         var createdAt = new DateTime(2026, 11, 24, 16, 30, 0, DateTimeKind.Utc);
-        var connection = Connection.Create(id, "user-delete", createdAt);
+        var connection = Connection.Create("user-delete", createdAt);
+        var id = connection.Id;
 
         await using (var seedContext = factory.CreateContext())
         {
