@@ -1,4 +1,6 @@
-# 📄  OpenFinanceAdapter (v0.1)
+# 📄  OpenFinanceAdapter 
+
+> 🚧 **Status:** Em desenvolvimento
 
 ## 1. O que é o OpenFinanceAdapter?
 
