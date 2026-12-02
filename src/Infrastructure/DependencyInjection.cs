@@ -1,14 +1,17 @@
 using Application.Abstractions.Common;
+using Application.Abstractions.Providers;
 using Application.Abstractions.Session;
 using Infrastructure.Common;
 using Infrastructure.Persistence;
 using Infrastructure.Pluggy.Options;
+using Infrastructure.Providers.Pluggy;
 using Infrastructure.Providers.Pluggy.Authentication;
 using Infrastructure.Session;
 using Microsoft.Extensions.Caching.Distributed;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Options;
+using StackExchange.Redis;
 
 namespace Infrastructure;
 
@@ -67,13 +70,25 @@ public static class DependencyInjection
             var options = serviceProvider.GetRequiredService<IOptions<PluggyOptions>>().Value;
             httpClient.BaseAddress = new Uri(options.BaseUrl);
         });
+        services.AddHttpClient<PluggyConnectionProvider>((serviceProvider, httpClient) =>
+        {
+            var options = serviceProvider.GetRequiredService<IOptions<PluggyOptions>>().Value;
+            httpClient.BaseAddress = new Uri(options.BaseUrl);
+        });
+
+        var redisConnectionString = configuration.GetConnectionString("Redis") ?? string.Empty;
+        var redisMultiplexer = new Lazy<IConnectionMultiplexer>(
+            () => ConnectionMultiplexer.Connect(redisConnectionString));
+        services.AddSingleton<IConnectionMultiplexer>(_ => redisMultiplexer.Value);
 
         services.AddStackExchangeRedisCache(options =>
         {
-            options.Configuration = configuration.GetConnectionString("Redis") ?? string.Empty;
+            options.Configuration = redisConnectionString;
             options.InstanceName = "OpenFinance:";
+            options.ConnectionMultiplexerFactory = () => Task.FromResult(redisMultiplexer.Value);
         });
-        
+
+        services.AddScoped<IAtomicConnectionSessionStore, RedisAtomicConnectionSessionStore>();
 
         services.AddScoped<IPluggyAuthService>(sp =>
         {
@@ -81,6 +96,9 @@ public static class DependencyInjection
             var cache = sp.GetRequiredService<IDistributedCache>();
             return new CachedPluggyAuthService(inner, cache);
         });
+        services.AddScoped<IConnectionProvider>(
+            sp => sp.GetRequiredService<PluggyConnectionProvider>());
+        services.AddScoped<IPluggyWebhookSignatureValidator, PluggyWebhookSignatureValidator>();
 
         return services;
     }
