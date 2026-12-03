@@ -7,6 +7,15 @@ public interface IConnectionProvider
         string? oauthRedirectUri = null,
         CancellationToken cancellationToken = default);
     Task<ProviderItem?> GetItemAsync(string itemId, CancellationToken cancellationToken = default);
+    Task<IReadOnlyList<ProviderAccount>> GetAccountsAsync(
+        string itemId,
+        CancellationToken cancellationToken = default);
+    Task<ProviderTransactionPage> GetTransactionsAsync(
+        string accountId,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        string? cursor,
+        CancellationToken cancellationToken = default);
 }
 
 public sealed record ProviderItem(
@@ -16,9 +25,24 @@ public sealed record ProviderItem(
     string Status,
     string ExecutionStatus);
 
-public interface IPluggyWebhookSignatureValidator
-{
-    bool IsConfigured { get; }
-    bool IsValidSignature(ReadOnlySpan<byte> rawBody, string? signatureHeader);
-    bool IsConfiguredClient(string? clientId);
-}
+public sealed record ProviderAccount(
+    string Id,
+    string Name,
+    string Type,
+    string Subtype,
+    decimal Balance,
+    string CurrencyCode,
+    string? Number);
+
+public sealed record ProviderTransactionPage(
+    IReadOnlyList<ProviderTransaction> Transactions,
+    string? NextCursor);
+
+public sealed record ProviderTransaction(
+    string Id,
+    string Description,
+    decimal Amount,
+    string CurrencyCode,
+    DateTimeOffset Date,
+    string? PaymentMethod,
+    string? Category);

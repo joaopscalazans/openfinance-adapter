@@ -172,7 +172,7 @@ Não faz parte deste escopo:
 - Renderização ou interação com a interface web e o widget do provedor.
 - Autenticação na instituição financeira.
 - Consumo (`CONSUMED`) ou revogação (`REVOKED`) da sessão.
-- Recebimento de webhooks e ativação da `Connection` (`ExternalConnectionId`).
+- Conclusão da interação web, validação do Item e ativação da `Connection` (`ExternalConnectionId`).
 - Consulta de contas, saldos ou transações.
 
 Essas operações pertencem às etapas descritas em [Web Interface Flow](./web-interface-flow.md) e [Completion Flow](./completion-flow.md).

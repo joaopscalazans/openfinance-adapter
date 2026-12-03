@@ -88,7 +88,7 @@ public static class DependencyInjection
             options.ConnectionMultiplexerFactory = () => Task.FromResult(redisMultiplexer.Value);
         });
 
-        services.AddScoped<IAtomicConnectionSessionStore, RedisAtomicConnectionSessionStore>();
+        services.AddScoped<IAtomicConnectionSessionStore, eRedisAtomicConnectionSessionStore>();
 
         services.AddScoped<IPluggyAuthService>(sp =>
         {
@@ -98,8 +98,6 @@ public static class DependencyInjection
         });
         services.AddScoped<IConnectionProvider>(
             sp => sp.GetRequiredService<PluggyConnectionProvider>());
-        services.AddScoped<IPluggyWebhookSignatureValidator, PluggyWebhookSignatureValidator>();
-
         return services;
     }
 }

@@ -1,5 +1,6 @@
 using Api.Endpoints;
 using Application.UseCases.Connection;
+using Application.UseCases.Transactions;
 using Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -9,7 +10,8 @@ builder.Services.AddScoped<IInitiateConnection, InitiateConnection>();
 builder.Services.AddScoped<IAccessConnectionSession, AccessConnectionSession>();
 builder.Services.AddScoped<ICompleteConnection, CompleteConnection>();
 builder.Services.AddScoped<ICloseConnection, CloseConnection>();
-builder.Services.AddScoped<IProcessPluggyItemLoginSucceeded, ProcessPluggyItemLoginSucceeded>();
+builder.Services.AddScoped<IListConnectionAccounts, ListConnectionAccounts>();
+builder.Services.AddScoped<IListAccountTransactions, ListAccountTransactions>();
 builder.Services.AddSingleton(TimeProvider.System);
 builder.Services.AddInfrastructure(builder.Configuration);
 
@@ -29,6 +31,7 @@ app.UseHttpsRedirection();
 var api = app.MapGroup("/api/v1");
 api.MapConnectionEndpoints();
 api.MapConnectionSessionEndpoints();
-api.MapPluggyWebhookEndpoints();
+api.MapAccountEndpoints();
+api.MapTransactionEndpoints();
 app.Run();
 

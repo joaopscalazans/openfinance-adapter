@@ -1,4 +1,6 @@
 using System.Net.Http.Json;
+using System.Net;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Application.Abstractions.Providers;
@@ -55,9 +57,14 @@ public sealed class PluggyConnectionProvider : IConnectionProvider
             $"items/{Uri.EscapeDataString(itemId)}");
         request.Headers.Add("X-API-KEY", apiKey);
 
-        var response = await SendAsync(request, cancellationToken);
+        var response = await SendAsync(request, cancellationToken, allowNotFound: true);
         using (response)
         {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                return null;
+            }
+
             var item = await ReadResponseAsync<PluggyItemResponse>(response, cancellationToken);
             if (item.Connector is null ||
                 string.IsNullOrWhiteSpace(item.Id) ||
@@ -76,6 +83,191 @@ public sealed class PluggyConnectionProvider : IConnectionProvider
         }
     }
 
+    public async Task<IReadOnlyList<ProviderAccount>> GetAccountsAsync(
+        string itemId,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(itemId))
+        {
+            throw new ArgumentException("Item ID cannot be empty.", nameof(itemId));
+        }
+
+        var apiKey = await GetApiKeyAsync(cancellationToken);
+        var accounts = new List<ProviderAccount>();
+        var page = 1;
+        var totalPages = 1;
+
+        do
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get,
+                $"accounts?itemId={Uri.EscapeDataString(itemId)}&pageSize=500&page={page}");
+            request.Headers.Add("X-API-KEY", apiKey);
+
+            var response = await SendAsync(request, cancellationToken);
+            using (response)
+            {
+                var accountPage = await ReadResponseAsync<PluggyAccountPageResponse>(
+                    response,
+                    cancellationToken);
+                if (accountPage.Results is null ||
+                    accountPage.TotalPages < 0 ||
+                    (accountPage.TotalPages == 0 && accountPage.Results.Count > 0))
+                {
+                    throw new ProviderUnavailableException("Pluggy returned an incomplete accounts response.");
+                }
+
+                totalPages = accountPage.TotalPages;
+                if (totalPages == 0)
+                {
+                    break;
+                }
+
+                foreach (var account in accountPage.Results)
+                {
+                    if (string.IsNullOrWhiteSpace(account.Id) ||
+                        string.IsNullOrWhiteSpace(account.Name) ||
+                        string.IsNullOrWhiteSpace(account.Type) ||
+                        string.IsNullOrWhiteSpace(account.Subtype) ||
+                        account.Balance is null ||
+                        string.IsNullOrWhiteSpace(account.CurrencyCode))
+                    {
+                        throw new ProviderUnavailableException("Pluggy returned an incomplete account.");
+                    }
+
+                    accounts.Add(new ProviderAccount(
+                        account.Id,
+                        account.Name,
+                        account.Type,
+                        account.Subtype,
+                        account.Balance.Value,
+                        account.CurrencyCode,
+                        account.Number));
+                }
+            }
+
+            page++;
+        } while (page <= totalPages);
+
+        return accounts;
+    }
+
+    public async Task<ProviderTransactionPage> GetTransactionsAsync(
+        string accountId,
+        DateOnly? fromDate,
+        DateOnly? toDate,
+        string? cursor,
+        CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(accountId))
+        {
+            throw new ArgumentException("Account ID cannot be empty.", nameof(accountId));
+        }
+
+        var query = $"v2/transactions?accountId={Uri.EscapeDataString(accountId)}";
+        if (fromDate.HasValue)
+        {
+            query += $"&dateFrom={fromDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+        }
+
+        if (toDate.HasValue)
+        {
+            query += $"&dateTo={toDate.Value.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+        }
+
+        if (!string.IsNullOrWhiteSpace(cursor))
+        {
+            query += $"&after={Uri.EscapeDataString(cursor)}";
+        }
+
+        var apiKey = await GetApiKeyAsync(cancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Get, query);
+        request.Headers.Add("X-API-KEY", apiKey);
+
+        var response = await SendAsync(
+            request,
+            cancellationToken,
+            allowNotFound: true,
+            allowBadRequest: true);
+        using (response)
+        {
+            if (response.StatusCode == HttpStatusCode.NotFound)
+            {
+                throw new ProviderResourceNotFoundException("Pluggy account was not found.");
+            }
+
+            if (response.StatusCode == HttpStatusCode.BadRequest)
+            {
+                throw new ProviderRequestRejectedException(
+                    "Pluggy rejected the transaction query. Verify the account UUID, date filters, and cursor.");
+            }
+
+            var transactionPage = await ReadResponseAsync<PluggyTransactionPageResponse>(
+                response,
+                cancellationToken);
+            if (transactionPage.Results is null)
+            {
+                throw new ProviderUnavailableException("Pluggy returned an incomplete transactions response.");
+            }
+
+            var transactions = new List<ProviderTransaction>(transactionPage.Results.Count);
+            foreach (var transaction in transactionPage.Results)
+            {
+                if (string.IsNullOrWhiteSpace(transaction.Id) ||
+                    string.IsNullOrWhiteSpace(transaction.Description) ||
+                    transaction.Amount is null ||
+                    string.IsNullOrWhiteSpace(transaction.CurrencyCode) ||
+                    transaction.Date is null)
+                {
+                    throw new ProviderUnavailableException("Pluggy returned an incomplete transaction.");
+                }
+
+                transactions.Add(new ProviderTransaction(
+                    transaction.Id,
+                    transaction.Description,
+                    transaction.Amount.Value,
+                    transaction.CurrencyCode,
+                    transaction.Date.Value,
+                    transaction.PaymentData?.PaymentMethod,
+                    transaction.Category));
+            }
+
+            return new ProviderTransactionPage(
+                transactions,
+                GetAfterCursor(transactionPage.Next));
+        }
+    }
+
+    private static string? GetAfterCursor(string? next)
+    {
+        if (string.IsNullOrWhiteSpace(next))
+        {
+            return null;
+        }
+
+        var queryIndex = next.IndexOf('?');
+        var query = queryIndex >= 0 ? next[(queryIndex + 1)..] : next;
+        foreach (var pair in query.Split('&', StringSplitOptions.RemoveEmptyEntries))
+        {
+            var separatorIndex = pair.IndexOf('=');
+            if (separatorIndex < 0)
+            {
+                continue;
+            }
+
+            var name = WebUtility.UrlDecode(pair[..separatorIndex]);
+            if (string.Equals(name, "after", StringComparison.Ordinal))
+            {
+                var cursor = WebUtility.UrlDecode(pair[(separatorIndex + 1)..]);
+                return string.IsNullOrWhiteSpace(cursor)
+                    ? throw new ProviderUnavailableException("Pluggy returned an invalid transaction cursor.")
+                    : cursor;
+            }
+        }
+
+        throw new ProviderUnavailableException("Pluggy returned an invalid transaction cursor.");
+    }
+
     private async Task<string> GetApiKeyAsync(CancellationToken cancellationToken)
     {
         try
@@ -90,12 +282,16 @@ public sealed class PluggyConnectionProvider : IConnectionProvider
 
     private async Task<HttpResponseMessage> SendAsync(
         HttpRequestMessage request,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        bool allowNotFound = false,
+        bool allowBadRequest = false)
     {
         try
         {
             var response = await _httpClient.SendAsync(request, cancellationToken);
-            if (!response.IsSuccessStatusCode)
+            if (!response.IsSuccessStatusCode &&
+                !(allowNotFound && response.StatusCode == HttpStatusCode.NotFound) &&
+                !(allowBadRequest && response.StatusCode == HttpStatusCode.BadRequest))
             {
                 var statusCode = response.StatusCode;
                 response.Dispose();
@@ -160,5 +356,77 @@ public sealed class PluggyConnectionProvider : IConnectionProvider
 
         [JsonPropertyName("name")]
         public string? Name { get; set; }
+    }
+
+    private sealed class PluggyAccountPageResponse
+    {
+        [JsonPropertyName("totalPages")]
+        public int TotalPages { get; set; }
+
+        [JsonPropertyName("results")]
+        public List<PluggyAccountResponse>? Results { get; set; }
+    }
+
+    private sealed class PluggyAccountResponse
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; } = string.Empty;
+
+        [JsonPropertyName("name")]
+        public string Name { get; set; } = string.Empty;
+
+        [JsonPropertyName("type")]
+        public string Type { get; set; } = string.Empty;
+
+        [JsonPropertyName("subtype")]
+        public string Subtype { get; set; } = string.Empty;
+
+        [JsonPropertyName("number")]
+        public string? Number { get; set; }
+
+        [JsonPropertyName("balance")]
+        public decimal? Balance { get; set; }
+
+        [JsonPropertyName("currencyCode")]
+        public string CurrencyCode { get; set; } = string.Empty;
+    }
+
+    private sealed class PluggyTransactionPageResponse
+    {
+        [JsonPropertyName("results")]
+        public List<PluggyTransactionResponse>? Results { get; set; }
+
+        [JsonPropertyName("next")]
+        public string? Next { get; set; }
+    }
+
+    private sealed class PluggyTransactionResponse
+    {
+        [JsonPropertyName("id")]
+        public string Id { get; set; } = string.Empty;
+
+        [JsonPropertyName("description")]
+        public string Description { get; set; } = string.Empty;
+
+        [JsonPropertyName("amount")]
+        public decimal? Amount { get; set; }
+
+        [JsonPropertyName("currencyCode")]
+        public string CurrencyCode { get; set; } = string.Empty;
+
+        [JsonPropertyName("date")]
+        public DateTimeOffset? Date { get; set; }
+
+        [JsonPropertyName("category")]
+        public string? Category { get; set; }
+
+        [JsonPropertyName("paymentData")]
+        public PluggyPaymentDataResponse? PaymentData { get; set; }
+    }
+
+    private sealed class PluggyPaymentDataResponse
+    {
+        [JsonPropertyName("paymentMethod")]
+        public string? PaymentMethod { get; set; }
     }
 }

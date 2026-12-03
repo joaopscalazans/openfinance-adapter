@@ -11,6 +11,7 @@ public interface ICompleteConnection
 public sealed record CompleteConnectionRequest(
     string Provider,
     string InstitutionId,
-    string InstitutionName);
+    string InstitutionName,
+    string ExternalId);
 
 public sealed record CompleteConnectionResponse(bool AlreadyRegistered);

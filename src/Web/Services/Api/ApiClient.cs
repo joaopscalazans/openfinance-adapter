@@ -81,6 +81,7 @@ public sealed record AccessConnectionSessionResponse(
 public sealed record CompleteConnectionSessionRequest(
     string Provider,
     string InstitutionId,
-    string InstitutionName);
+    string InstitutionName,
+    string ExternalId);
 
 public sealed record CompleteConnectionSessionResponse(string Status, string Message);

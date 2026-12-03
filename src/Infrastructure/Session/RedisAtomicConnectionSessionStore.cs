@@ -2,7 +2,7 @@ using StackExchange.Redis;
 
 namespace Infrastructure.Session;
 
-public sealed class RedisAtomicConnectionSessionStore : IAtomicConnectionSessionStore
+public sealed class eRedisAtomicConnectionSessionStore : IAtomicConnectionSessionStore
 {
     private const string TryConsumeScript = """
         local raw = redis.call('GET', KEYS[1])
@@ -27,7 +27,7 @@ public sealed class RedisAtomicConnectionSessionStore : IAtomicConnectionSession
 
     private readonly IConnectionMultiplexer _connectionMultiplexer;
 
-    public RedisAtomicConnectionSessionStore(IConnectionMultiplexer connectionMultiplexer)
+    public eRedisAtomicConnectionSessionStore(IConnectionMultiplexer connectionMultiplexer)
     {
         _connectionMultiplexer = connectionMultiplexer;
     }

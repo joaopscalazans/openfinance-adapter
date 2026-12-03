@@ -66,19 +66,25 @@ public static class ConnectionSessionEndpoints
     {
         try
         {
+            using var processingDeadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            processingDeadline.CancelAfter(TimeSpan.FromSeconds(8));
             var result = await completeConnection.Execute(
                 sessionId,
-                new CompleteConnectionRequest(request.Provider, request.InstitutionId, request.InstitutionName),
-                cancellationToken);
+                new CompleteConnectionRequest(
+                    request.Provider,
+                    request.InstitutionId,
+                    request.InstitutionName,
+                    request.ExternalId),
+                processingDeadline.Token);
 
             var response = result.AlreadyRegistered
-                ? new CompleteConnectionHttpResponse("PENDING", "Connection details already registered.")
-                : new CompleteConnectionHttpResponse("PENDING", "Connection details received. Awaiting activation.");
+                ? new CompleteConnectionHttpResponse("ACTIVE", "Connection is already active.")
+                : new CompleteConnectionHttpResponse("ACTIVE", "Connection activated successfully.");
             return Results.Json(
                 response,
                 statusCode: result.AlreadyRegistered
                     ? StatusCodes.Status200OK
-                    : StatusCodes.Status202Accepted);
+                    : StatusCodes.Status200OK);
         }
         catch (ValidationException exception)
         {
@@ -95,6 +101,16 @@ public static class ConnectionSessionEndpoints
         catch (ConnectionConflictException exception)
         {
             return Results.Problem(statusCode: StatusCodes.Status409Conflict, title: "Connection conflict", detail: exception.Message);
+        }
+        catch (ProviderUnavailableException exception)
+        {
+            return Results.Problem(statusCode: StatusCodes.Status503ServiceUnavailable, title: "Provider unavailable", detail: exception.Message);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Results.Problem(
+                statusCode: StatusCodes.Status503ServiceUnavailable,
+                title: "Provider request timed out.");
         }
     }
 
@@ -125,7 +141,8 @@ public static class ConnectionSessionEndpoints
     public sealed record CompleteConnectionHttpRequest(
         string Provider,
         string InstitutionId,
-        string InstitutionName);
+        string InstitutionName,
+        string ExternalId);
 
     public sealed record AccessConnectionHttpRequest(string? OauthRedirectUri);
 

@@ -14,73 +14,90 @@ O **OpenFinanceAdapter** é um serviço simplificado de integração financeira.
 
 ### 💳 2. Leitura de Contas e Saldos
 * **Consulta Unificada de Contas:** Retorno detalhado das contas vinculadas (corrente, poupança ou investimentos).
-* **Consolidação de Saldo:** Dados atualizados de saldo, moeda (BRL) e identificadores bancários em um formato simples e padronizado.
+* **Consulta de Saldo:** Dados retornados pela instituição, incluindo valor, moeda e identificadores da conta.
 
 ### 💸 3. Histórico de Transações (Extrato)
-* **Consulta de Transações:** Extrato completo com valores (entradas e saídas), datas e descrições das movimentações.
-* **Filtros e Paginação:** Suporte à busca por períodos específicos de data e navegação por páginas.
-* **Categorização Básica:** Padronização dos tipos de pagamento (ex: PIX, Cartão, Transferência).
+* **Consulta de Transações:** Movimentações com valores, datas e descrições fornecidas pela instituição.
+* **Filtros e Paginação:** Filtro por período e continuação por cursor.
+* **Categoria e Forma de Pagamento:** Incluídas quando fornecidas pela Pluggy.
 
----
-
-## 3. Resumo dos Capacidades da API (Endpoints Entregues)
+## 3. Rotas da API
 
 | Funcionalidade | O que o cliente consegue fazer? |
 | :--- | :--- |
-| `POST /api/v1/connection/init` | Solicita permissão/token para abrir o widget de conexão do banco. |
-| `POST /api/v1/connections` | Confirma e salva a conexão do banco finalizada pelo usuário. |
-| `GET /api/v1/connections/{id}/accounts` | Lista todas as contas do usuário com seus respectivos saldos. |
-| `GET /api/v1/accounts/{id}/transactions` | Busca o extrato de movimentações da conta com filtro por datas. |
+| `POST /api/v1/connections/init` | Cria uma conexão pendente e retorna o identificador e a URL da sessão. |
+| `POST /api/v1/connection-sessions/{sessionId}/access` | Obtém o Connect Token para abrir o widget. |
+| `POST /api/v1/connection-sessions/{sessionId}/complete` | Registra e ativa a conexão finalizada no widget. |
+| `POST /api/v1/connection-sessions/{sessionId}/close` | Fecha a sessão de conexão. |
+| `GET /api/v1/connections/{connectionId}/accounts` | Lista as contas e saldos de uma conexão ativa. |
+| `GET /api/v1/accounts/{accountId}/transactions` | Consulta transações de uma conta com datas e cursor. |
 
----
-
-
-#### A. Gerar Token de Conexão
-* **Endpoint:** `POST /api/v1/connect/token`
-* **Envio (Request):**
+### A. Iniciar uma conexão
+* **Endpoint:** `POST /api/v1/connections/init`
+* **Request:**
   ```json
   {
     "userId": "user_12345"
   }
   ```
-* **Retorno (Response 200 OK):**
+* **Response (201 Created):**
   ```json
   {
-    "connectToken": "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...",
-    "expiresIn": 1800
+    "connectionId": "7f936a3e-677f-4fb9-8528-27d7991c9a85",
+    "redirectUrl": "https://app.example/session/SESSION_ID"
   }
   ```
 
-#### B. Registrar Conexão
-* **Endpoint:** `POST /api/v1/connections`
-* **Envio (Request):**
+### B. Acessar a sessão e obter o Connect Token
+Abra a `redirectUrl` recebida na iniciação; o `sessionId` está no caminho `/session/{sessionId}`. A página de conexão chama a rota de acesso para obter o token.
+* **Endpoint:** `POST /api/v1/connection-sessions/{sessionId}/access`
+* **Request (opcional):**
   ```json
   {
-    "userId": "user_12345",
-    "providerItemId": "item_98765"
+    "oauthRedirectUri": "https://app.example/oauth/callback"
   }
   ```
-* **Retorno (Response 201 Created):**
+* **Response (200 OK):**
   ```json
   {
-    "connectionId": "conn_abc123",
-    "status": "UPDATED",
-    "createdAt": "2026-11-10T10:00:00Z"
+    "connectToken": "eyJhbGciOiJIUzI1NiIs...",
+    "expiresIn": 1800,
+    "includeSandbox": false
   }
   ```
 
----
+### C. Completar ou fechar a sessão
+Após o widget concluir a conexão, a aplicação cliente envia os dados do Item Pluggy:
+* **Endpoint:** `POST /api/v1/connection-sessions/{sessionId}/complete`
+* **Request:**
+  ```json
+  {
+    "provider": "pluggy",
+    "institutionId": "42",
+    "institutionName": "Itaú",
+    "externalId": "ITEM_ID_DA_PLUGGY"
+  }
+  ```
+* **Response (200 OK):**
+  ```json
+  {
+    "status": "ACTIVE",
+    "message": "Connection activated successfully."
+  }
+  ```
 
+Após acessar a sessão, se a interação for encerrada sem completar o vínculo, use `POST /api/v1/connection-sessions/{sessionId}/close`. Se a conexão ainda estiver pendente, ela será marcada como desconectada; a resposta é `204 No Content`.
 
-#### A. Listar Contas
+### D. Listar contas
 * **Endpoint:** `GET /api/v1/connections/{connectionId}/accounts`
+* **Identificador:** `connectionId` é o UUID retornado pela rota de iniciação.
 * **Retorno (Response 200 OK):**
   ```json
   {
-    "connectionId": "conn_abc123",
+    "connectionId": "7f936a3e-677f-4fb9-8528-27d7991c9a85",
     "accounts": [
       {
-        "id": "acc_334455",
+        "id": "a658c848-e475-457b-8565-d1fffba127c4",
         "name": "Conta Corrente Principal",
         "type": "BANK",
         "subtype": "CHECKING_ACCOUNT",
@@ -95,15 +112,15 @@ O **OpenFinanceAdapter** é um serviço simplificado de integração financeira.
 
 ---
 
-#### A. Listar Transações de uma Conta
-* **Endpoint:** `GET /api/v1/accounts/{accountId}/transactions?fromDate=2026-11-01&toDate=2026-11-10&page=1`
+### E. Listar transações de uma conta
+* **Endpoint:** `GET /api/v1/accounts/{accountId}/transactions?fromDate=2026-11-01&toDate=2026-11-10`
+* **Identificador:** `accountId` é o UUID da conta retornado em `accounts[].id`.
+* **Datas:** `fromDate` e `toDate` são opcionais e inclusivas.
+* **Paginação:** Omita `cursor` na primeira chamada. Nas seguintes, envie `nextCursor` como parâmetro de query `cursor` (URL-encoded); `nextCursor` será `null` quando não houver mais resultados.
 * **Retorno (Response 200 OK):**
   ```json
   {
-    "accountId": "acc_334455",
-    "page": 1,
-    "pageSize": 20,
-    "total": 2,
+    "accountId": "a658c848-e475-457b-8565-d1fffba127c4",
     "items": [
       {
         "id": "tx_001",
@@ -123,7 +140,8 @@ O **OpenFinanceAdapter** é um serviço simplificado de integração financeira.
         "paymentMethod": "TED",
         "category": "Transferências"
       }
-    ]
+    ],
+    "nextCursor": "opaque-cursor"
   }
   ```
 

@@ -10,7 +10,7 @@ A funcionalidade é organizada em três etapas principais:
 
 1. **Initiate Connection:** inicia o processo e prepara os recursos necessários para a autenticação.
 2. **Web Interface:** conduz a interação do usuário com o provedor e fornece os detalhes de provedor/instituição para a `Connection`.
-3. **Complete Connection:** processa a confirmação assíncrona do provedor via webhook e verifica se a `Connection` atende às regras de negócio para ser ativada.
+3. **Complete Connection:** recebe os detalhes e o `externalId`, valida o Item diretamente no provedor e ativa a `Connection`.
 
 Essas etapas representam um único processo contínuo, desde a solicitação inicial até a disponibilização do vínculo financeiro para consultas posteriores.
 
@@ -55,30 +55,25 @@ Durante essa etapa:
 - A API solicita ao provedor os recursos de inicialização do widget (no caso da Pluggy, o *Connect Token*), enviando `clientUserId = connectionId` para permitir a correlação do vínculo no provedor com a `Connection` interna.
 - Ao acessar `POST /api/v1/connection-sessions/{sessionId}/access`, a API valida a sessão `ACTIVE`, gera o *Connect Token* e consome a sessão atomicamente (`ACTIVE` → `CONSUMED`). A sessão permanece no Redis até o TTL original de 30 minutos para que `/complete` e o encerramento via `onClose` possam recuperar a associação com a `Connection`.
 - O usuário acessa o widget disponibilizado pela Pluggy, seleciona sua instituição financeira e realiza a autenticação e autorização.
-- Ao concluir a interação (`onSuccess`), a interface comunica-se com a API (via BFF) enviando as informações obtidas no widget.
-- A API recupera a sessão já `CONSUMED`, verifica a correspondência com a `Connection` e registra os detalhes da instituição, mantendo o status da `Connection` em `PENDING`.
+- Ao concluir a interação (`onSuccess`), a interface comunica-se com a API (via BFF) enviando os detalhes da instituição e o `externalId` retornado pelo widget.
+- A API recupera a sessão já `CONSUMED`, verifica a correspondência com a `Connection`, valida o Item junto ao provedor e ativa a Connection pelo domínio.
 - Caso o usuário feche/cancele o widget antes da conclusão (`onClose`), a sessão permanece `CONSUMED` e a API transiciona a `Connection` de `PENDING` para `DISCONNECTED`. `REVOKED` aplica-se a sessões ativas invalidadas ou substituídas antes do consumo.
 
 O `ExternalConnectionId` permanece nulo durante `PENDING` e só é atribuído no momento da ativação pelo domínio (`Activate`).
 
-**Resultado:** a `Connection` passa a possuir os detalhes do provedor e da instituição preenchidos em `PENDING`; a sessão já foi consumida no acesso/geração do *Connect Token* e o processo aguarda a confirmação do provedor via webhook.
+**Resultado:** após uma validação bem-sucedida, a `Connection` fica `ACTIVE` e a sessão permanece consumida.
 
 Documentação: [Web Interface Flow](./web-interface-flow.md).
 
 ### 3. Complete Connection
 
-A conclusão da conexão depende da confirmação enviada pelo provedor através de webhooks (atualmente `item/login_succeeded`).
+O `/complete` recebe os detalhes da instituição e o `externalId` retornado por `onSuccess`. O OpenFinanceAdapter:
 
-O webhook representa a confirmação externa de que o processo de autenticação foi concluído.
-
-Ao receber essa notificação, o OpenFinanceAdapter:
-
-- Recebe, autentica e interpreta o evento enviado pelo provedor de forma idempotente.
-- Consulta o Item diretamente na API do provedor usando o identificador externo recebido no evento.
-- Utiliza o `clientUserId` (= `connectionId`) retornado pelo provedor para identificar a `Connection` correspondente.
-- Verifica se `ProviderId` e `FinancialInstitutionId` já foram persistidos na `Connection`; caso ainda não tenham sido (cenário de *race condition* com a etapa web), retorna `503 Service Unavailable` para acionar o *retry* nativo do provedor.
-- Verifica se a operação externa foi concluída com sucesso e valida a consistência entre os dados do provedor e os dados da `Connection`.
-- Executa `Activate(externalConnectionId, updatedAt)` no domínio, gravando o `ExternalConnectionId` e atualizando o status da `Connection` para `ACTIVE`.
+- Recupera a sessão `CONSUMED` e localiza a `Connection` associada.
+- Consulta o Item diretamente na API do provedor pelo `externalId`.
+- Verifica a identidade do Item, a correspondência do conector com `FinancialInstitutionId` e o sucesso (`UPDATED` com `SUCCESS` ou `PARTIAL_SUCCESS`).
+- Executa `SetProviderDetails(...)` e `Activate(externalId, updatedAt)` no domínio e persiste a Connection ativada.
+- Responde `503 Service Unavailable` se o Item ainda estiver em processamento; erros ou divergências não ativam nem persistem os detalhes.
 
 A ativação é responsabilidade exclusiva do backend e não da interface web.
 
@@ -103,11 +98,7 @@ Seus principais estados são:
 | `REQUIRES_REAUTHORIZATION` | O vínculo precisa de uma nova autorização do usuário. |
 | `DISCONNECTED` | Vínculo encerrado permanentemente. |
 
-Uma `Connection` pode possuir `ProviderId` e `FinancialInstitutionId` preenchidos enquanto permanece em `PENDING`.
-
-O preenchimento dessas informações não representa, por si só, a conclusão do processo.
-
-A transição para `ACTIVE` depende da confirmação do provedor, da validação de consistência e do cumprimento das regras de negócio no método `Activate`.
+Uma `Connection` permanece `PENDING` até a conclusão da interação web. A transição para `ACTIVE` ocorre no `/complete` após validação do Item e cumprimento das regras de negócio no método `Activate`.
 
 Consulte [Connection Lifecycle](../../domain/connection-lifecycle.md) para conhecer as transições permitidas.
 
@@ -128,7 +119,7 @@ Suas principais responsabilidades são:
 
 A sessão possui um ciclo de vida independente da `Connection`: é consumida atomicamente no acesso/geração do *Connect Token* em `/access` e permanece no Redis até o TTL original de 30 minutos. O `onClose` não altera seu estado; uma sessão ativa invalidada ou substituída antes do consumo pode ser revogada (`REVOKED`).
 
-Sua validade controla o acesso ao fluxo web, não a ativação da `Connection`. Portanto, o processamento do webhook não depende de uma sessão ainda ativa.
+Sua validade controla o acesso ao fluxo web; `/complete` exige que a sessão esteja consumida e dentro do prazo.
 
 Consulte [ConnectionSession](../../domain/connection-session.md) para conhecer sua estrutura e responsabilidades.
 
@@ -157,9 +148,8 @@ A funcionalidade Connection possui responsabilidades distribuídas entre suas et
 | Component | Responsibility |
 |---|---|
 | Initiate Connection | Criar a `Connection` (`PENDING`) e preparar a `ConnectionSession` temporária no Redis. |
-| Web Interface | Conduzir a autenticação no widget, solicitar o Connect Token com `clientUserId = connectionId` e enviar os detalhes de provedor/instituição à API. |
-| Connection API | Validar e consumir atomicamente a sessão em `/access`, registrar os detalhes da instituição em `/complete` e, em `onClose`, manter a sessão `CONSUMED` enquanto transiciona a `Connection` de `PENDING` para `DISCONNECTED`. |
-| Provider Webhook | Comunicar a confirmação externa do processo de autenticação. |
+| Web Interface | Conduzir a autenticação no widget, solicitar o Connect Token e enviar details + `externalId` à API. |
+| Connection API | Validar e consumir atomicamente a sessão em `/access`, validar o Item e ativar a Connection em `/complete`, e, em `onClose`, manter a sessão `CONSUMED` enquanto transiciona a Connection para `DISCONNECTED`. |
 | Connection Domain | Garantir a integridade dos dados e validar as invariantes necessárias para a ativação (`Activate`). |
 
 A interface web não possui autoridade para determinar o estado final da `Connection`.

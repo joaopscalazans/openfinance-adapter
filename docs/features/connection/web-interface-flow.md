@@ -185,15 +185,13 @@ Os eventos disponibilizados pelo widget são utilizados para controlar a experi�
 |---|---|
 | `onOpen` | Indica que o widget foi aberto. |
 | `onClose` | Indica que o widget foi fechado pelo usuário; se fechado antes da conclusão, a `ConnectionSession` permanece `CONSUMED` e a API transiciona a `Connection` de `PENDING` para `DISCONNECTED`. |
-| `onSuccess` | Indica que o widget concluiu a interação com sucesso; dispara a etapa 4 (`Submit Connection Details`) enviando `provider`, `institutionId` e `institutionName` (sem `itemId`) para `/complete`. |
+| `onSuccess` | Indica que o widget concluiu a interação; dispara a etapa 4 enviando `provider`, `institutionId`, `institutionName` e `externalId` (ID do Item) para `/complete`. |
 | `onError` | Comunica um erro durante a interação. |
 | `onEvent` | Disponibiliza eventos adicionais do processo. |
 
 Esses eventos permitem que a interface apresente mensagens, controle estados visuais e encaminhe informações necessárias à API.
 
-Entretanto, os callbacks do widget não representam a confirmação definitiva da `Connection`.
-
-O resultado final continua dependendo do processamento realizado pelo backend a partir da confirmação recebida através do webhook do provedor.
+O callback fornece os dados necessários para a conclusão, mas não determina diretamente o estado da `Connection`. A API valida o Item com o provedor e aplica as regras de domínio antes de responder.
 
 **Resultado:** o usuário conclui ou cancela a interação com o provedor e a interface reage ao evento correspondente.
 
@@ -207,12 +205,14 @@ A API é responsável por:
 
 - Recuperar a `ConnectionSession` pelo `sessionId` (armazenada no Redis até seu TTL original de 30 minutos após o consumo em `/access`).
 - Utilizar a associação da sessão para localizar a `Connection` correspondente.
-- Registrar os detalhes recebidos (`provider`, `institutionId`, `institutionName`, sem `itemId`) mantendo o status da `Connection` em `PENDING`, sem depender do recebimento prévio do webhook. `InstitutionName` é complementar e não é exigido por `Activate(...)`.
+- Receber `provider`, `institutionId`, `institutionName` e `externalId`.
+- Consultar o Item no provedor e verificar se o ID corresponde, se o conector é o selecionado e se o Item está concluído com sucesso (`UPDATED` e `SUCCESS` ou `PARTIAL_SUCCESS`).
+- Aplicar `SetProviderDetails(...)` e `Activate(externalId, updatedAt)` e persistir a Connection ativa na mesma operação. `InstitutionName` é complementar e não é exigido por `Activate(...)`.
 - Garantir idempotência na submissão repetida com os mesmos dados (`200 OK`) e rejeitar dados divergentes (`409 Conflict`).
 
-Essa atualização **não** ativa a `Connection` nem atribui `ExternalConnectionId` na entidade: o status permanece `PENDING` até que o backend receba a confirmação do provedor via webhook e execute `Activate(externalConnectionId, updatedAt)`.
+Se o Item ainda estiver sendo processado, a API retorna `503 Service Unavailable`; a interface pode informar que a conexão não foi concluída e orientar uma nova tentativa. Dados inválidos ou inconsistentes não são persistidos.
 
-**Resultado:** os detalhes do provedor e da instituição são registrados com a `Connection` em `PENDING`; a `ConnectionSession` já estava `CONSUMED` desde `/access`, e o fluxo aguarda o [Completion Flow](./completion-flow.md).
+**Resultado:** a `Connection` passa para `ACTIVE` somente após a validação pelo provedor e pelo domínio. A `ConnectionSession` já estava `CONSUMED` desde `/access`.
 
 ---
 
@@ -280,9 +280,7 @@ Isso impede que sessões expiradas, consumidas ou revogadas continuem sendo util
 
 A validade da `ConnectionSession` controla exclusivamente o acesso ao processo de autenticação através da interface web.
 
-Ela não controla a confirmação do webhook ou a ativação da `Connection`.
-
-Portanto, o processamento da conclusão deve continuar funcionando independentemente de a sessão estar `CONSUMED`, `REVOKED` ou expirada no momento em que o webhook chegar.
+Ela não controla a ativação da `Connection`; a API conclui a ativação durante a chamada `/complete`, usando a associação da sessão consumida.
 
 ---
 
@@ -317,7 +315,7 @@ A Web não possui autoridade para determinar a conclusão definitiva do processo
 
 Após encaminhar as informações necessárias na etapa 4, a interface pode apresentar um estado de processamento enquanto aguarda a confirmação do provedor.
 
-A conclusão permanece sob responsabilidade da API através do webhook, conforme descrito em [Completion Flow](./completion-flow.md).
+A conclusão permanece sob responsabilidade da API, conforme descrito em [Completion Flow](./completion-flow.md).
 
 A interface pode apresentar uma mensagem de conclusão ao usuário após o `onSuccess`, mas não deve executar ou determinar a transição da `Connection` para `ACTIVE`.
 

@@ -59,10 +59,9 @@ Qualquer transição que não esteja listada acima é considerada inválida pelo
 
 ## Who causes a transition?
 
-O domínio define quais transições são válidas, sem se acoplar aos mecanismos técnicos que sinalizam tais eventos:
+O domínio define quais transições são válidas, sem se acoplar aos mecanismos técnicos usados pela aplicação:
 
-- **Webhooks do provedor:** A infraestrutura pode receber notificações de eventos (ex.: conexão concluída, falha de login, consentimento expirado).
-- **Ações da aplicação:** A camada de aplicação coordena os fluxos de caso de uso e invoca as transições na entidade `Connection`.
+- **Ações da aplicação:** A camada de aplicação coordena os casos de uso, consulta o provedor quando necessário e invoca as transições na entidade `Connection`.
 - **Validação de invariantes:** A própria entidade `Connection` garante que a transição solicitada respeita o ciclo de vida e que as pré-condições de ativação sejam cumpridas. `Activate(externalConnectionId, updatedAt)` valida internamente se `ProviderId` e `FinancialInstitutionId` armazenados na entidade estão preenchidos e exige um `ExternalConnectionId` válido recebido como parâmetro.
 
 ## Domain methods

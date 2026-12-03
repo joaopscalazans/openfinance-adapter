@@ -51,7 +51,8 @@ button.addEventListener("click", async () => {
                 showStatus("Enviando os dados da conexão...", "loading");
 
                 const connector = result?.item?.connector;
-                if (!connector?.id || !connector?.name) {
+                const externalId = result?.item?.id;
+                if (!externalId || !connector?.id || !connector?.name) {
                     showStatus("Não foi possível identificar a instituição. Inicie uma nova conexão.", "error");
                     return;
                 }
@@ -60,9 +61,10 @@ button.addEventListener("click", async () => {
                     await post(card.dataset.completeUrl, {
                         provider: "pluggy",
                         institutionId: String(connector.id),
-                        institutionName: connector.name
+                        institutionName: connector.name,
+                        externalId
                     });
-                    showStatus("Solicitação recebida. A confirmação da conexão será processada em seguida. Você já pode retornar ao aplicativo.", "success");
+                    showStatus("Conexão ativada com sucesso. Você já pode retornar ao aplicativo.", "success");
                 } catch {
                     showStatus("Não foi possível enviar os dados da conexão. Retorne ao aplicativo e tente iniciar uma nova conexão.", "error");
                 }

@@ -64,7 +64,7 @@ O domínio não é responsável por:
 
 - Conhecer os detalhes de implementação de um provedor concreto (ex.: APIs específicas da Pluggy).
 - Gerar ou interpretar tokens de conexão específicos do provedor (ex.: Connect Tokens / Widgets).
-- Receber ou interpretar webhooks de provedores.
+- Consultar APIs de provedores ou determinar o resultado de uma autenticação.
 - Realizar requisições de rede ou chamadas HTTP.
 - Definir como os identificadores são gerados na infraestrutura.
 
