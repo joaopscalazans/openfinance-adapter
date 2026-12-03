@@ -10,6 +10,7 @@ public sealed class Connection
     public string UserId { get; private set; } = default!;
     public string? FinancialInstitutionId { get; private set; }
     public string? ProviderId { get; private set; }
+    public string? InstitutionName { get; private set; }
     public string? ExternalConnectionId { get; private set; }
     public ConnectionStatus Status { get; private set; }
     public DateTime CreatedAt { get; private set; }
@@ -38,6 +39,7 @@ public sealed class Connection
             UserId = userId,
             FinancialInstitutionId = null,
             ProviderId = null,
+            InstitutionName = null,
             ExternalConnectionId = null,
             Status = ConnectionStatus.Pending,
             CreatedAt = createdAt,
@@ -54,7 +56,8 @@ public sealed class Connection
     public void SetProviderDetails(
         string providerId,
         string financialInstitutionId,
-        DateTime updatedAt)
+        DateTime updatedAt,
+        string? institutionName = null)
     {
         if (Status != ConnectionStatus.Pending)
             throw new InvalidConnectionOperationException(
@@ -70,6 +73,7 @@ public sealed class Connection
 
         ProviderId = providerId;
         FinancialInstitutionId = financialInstitutionId;
+        InstitutionName = institutionName;
         UpdatedAt = updatedAt;
     }
 

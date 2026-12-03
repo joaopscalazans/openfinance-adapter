@@ -29,6 +29,8 @@ public static class PersistenceServiceCollectionExtensions
         });
 
         services.AddScoped<IConnectionRepository, ConnectionRepository>();
+        services.AddScoped<IConnectionWebhookRepository>(serviceProvider =>
+            (IConnectionWebhookRepository)serviceProvider.GetRequiredService<IConnectionRepository>());
 
         return services;
     }

@@ -12,7 +12,7 @@
     image: postgres:17-alpine
     container_name: openfinance-postgres
     ports:
-      - "5432:5432"
+      - "5433:5432"
     restart: unless-stopped
     environment:
       POSTGRES_DB: openfinance
@@ -41,12 +41,36 @@
     environment:
       ConnectionStrings__Redis: redis:6379
       Postgres__ConnectionString: Host=postgres;Port=5432;Database=openfinance;Username=postgres;Password=postgres
+      Connection__RedirectBaseUrl: https://6w4gkx07-5100.brs.devtunnels.ms
     env_file:
       - .env
     volumes:
       - .:/src
       - /src/src/Api/bin
       - /src/src/Api/obj
+      - /src/src/Application/bin
+      - /src/src/Application/obj
+      - /src/src/Domain/bin
+      - /src/src/Domain/obj
+      - /src/src/Infrastructure/bin
+      - /src/src/Infrastructure/obj
+
+  web:
+    build:
+      context: .
+      dockerfile: src/Web/Dockerfile
+      target: dev
+    ports:
+      - "5100:8080"
+    depends_on:
+      - dev
+    environment:
+      Api__BaseUrl: http://dev:8080/
+      Api__UseMock: "false"
+    volumes:
+      - .:/src
+      - /src/src/Web/bin
+      - /src/src/Web/obj
 
 volumes:
   redis_data:

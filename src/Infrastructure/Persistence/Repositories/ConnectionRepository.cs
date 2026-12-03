@@ -80,6 +80,7 @@ public class ConnectionRepository : IConnectionRepository, IConnectionWebhookRep
     {
         ArgumentNullException.ThrowIfNull(connection);
         await using var transaction = await _context.Database.BeginTransactionAsync(cancellationToken);
+        _context.Connections.Update(connection);
         _context.ProcessedPluggyWebhookEvents.Add(new ProcessedPluggyWebhookEvent(eventId, processedAt));
 
         try
