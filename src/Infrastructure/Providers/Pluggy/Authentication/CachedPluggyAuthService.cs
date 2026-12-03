@@ -16,22 +16,22 @@ public class CachedPluggyAuthService : IPluggyAuthService
         _cache = cache;
     }
 
-    public async Task<string> GetApiKeyAsync()
+    public async Task<string> GetApiKeyAsync(CancellationToken cancellationToken = default)
     {
-        var cachedToken = await _cache.GetStringAsync(CacheKey);
+        var cachedToken = await _cache.GetStringAsync(CacheKey, cancellationToken);
         if (!string.IsNullOrWhiteSpace(cachedToken))
         {
             return cachedToken;
         }
 
-        var apiKey = await _innerService.GetApiKeyAsync();
+        var apiKey = await _innerService.GetApiKeyAsync(cancellationToken);
 
         var cacheOptions = new DistributedCacheEntryOptions
         {
             AbsoluteExpirationRelativeToNow = CacheTtl
         };
 
-        await _cache.SetStringAsync(CacheKey, apiKey, cacheOptions);
+        await _cache.SetStringAsync(CacheKey, apiKey, cacheOptions, cancellationToken);
 
         return apiKey;
     }

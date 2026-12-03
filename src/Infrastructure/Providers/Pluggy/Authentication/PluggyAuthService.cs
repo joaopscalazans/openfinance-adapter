@@ -17,19 +17,17 @@ public class PluggyAuthService : IPluggyAuthService
         _options = options.Value;
     }
 
-    public async Task<string> GetApiKeyAsync()
+    public async Task<string> GetApiKeyAsync(CancellationToken cancellationToken = default)
     {
-        var clientId = _options.ClientId;
-        var clientSecret = _options.ClientSecret;
         try
         {
             var request = new PluggyAuthRequest
             {
-                ClientId = clientId,
-                ClientSecret = clientSecret,
+                ClientId = _options.ClientId,
+                ClientSecret = _options.ClientSecret,
             };
 
-            var response = await _httpClient.PostAsJsonAsync("auth", request);
+            using var response = await _httpClient.PostAsJsonAsync("auth", request, cancellationToken);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -53,6 +51,13 @@ public class PluggyAuthService : IPluggyAuthService
                 "Network failure communicating with Pluggy service.",                                                                                          
                 ex.StatusCode,                                                                                                                                 
                 ex);                                                                                                                                           
-        }   
+        }
+        catch (OperationCanceledException ex) when (!cancellationToken.IsCancellationRequested)
+        {
+            throw new ProviderCommunicationException(
+                "Timed out communicating with Pluggy authentication.",
+                null,
+                ex);
+        }
     }
 }
