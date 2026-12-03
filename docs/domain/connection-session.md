@@ -10,8 +10,9 @@ A `ConnectionSession` atua como uma credencial efêmera e segura que permite ao 
 
 1. **Geração da Sessão:** O fluxo de inicialização ([Initiation Flow](../features/connection/initiation-flow.md)) cria uma `Connection` (em estado `PENDING`) e imediatamente gera uma `ConnectionSession` com status `ACTIVE` e validade de 30 minutos.
 2. **Acesso do Usuário:** A aplicação cliente recebe o identificador da sessão através de uma URL de redirecionamento (ex.: `https://connect.example.com/session/{sessionId}`) e direciona o usuário para a interface web.
-3. **Consumo no Fluxo:** O usuário seleciona sua instituição financeira, autentica-se no widget e, após a conclusão da interação (`onSuccess`) e envio dos detalhes à API, a sessão é marcada como `CONSUMED`, cumprindo seu propósito no fluxo web enquanto a `Connection` aguarda a confirmação via webhook para ser ativada.
-4. **Descarte e Invalidade:** Uma sessão consumida (`CONSUMED`), revogada (`REVOKED`) ou que tenha ultrapassado seu tempo de vida (`ExpiresAt`) não pode ser reutilizada sob nenhuma circunstância.
+3. **Consumo no Acesso:** Ao solicitar `POST /api/v1/connection-sessions/{sessionId}/access`, a API valida que a sessão está `ACTIVE`, gera o *Connect Token* e a consome atomicamente (`ACTIVE` → `CONSUMED`). Se a geração do token falhar, a sessão permanece `ACTIVE`; somente a requisição que conseguir consumi-la recebe o token.
+4. **Uso após o Consumo:** A sessão consumida permanece no Redis até o TTL original de 30 minutos, sem renovação, para que `/complete` e o encerramento via `onClose` recuperem a associação com a `Connection`. O `onClose` mantém a sessão como `CONSUMED`.
+5. **Descarte e Invalidade:** Uma sessão consumida (`CONSUMED`), revogada (`REVOKED`) ou que tenha ultrapassado seu tempo de vida (`ExpiresAt`) não pode ser reutilizada para novo acesso/geração de token. Uma sessão `ACTIVE` invalidada ou substituída antes do consumo pode ser revogada (`REVOKED`).
 
 ---
 

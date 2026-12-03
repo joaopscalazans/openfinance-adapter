@@ -77,7 +77,7 @@ Essa separação permite que a API permaneça independente da tecnologia utiliza
 A Web Interface é responsável por:
 
 - Receber o usuário através da URL de conexão (`/session/{sessionId}`).
-- Solicitar à API a validação da sessão antes de disponibilizar a interface.
+- Solicitar à API o acesso à sessão e a geração do *Connect Token*, operação que valida e consome a sessão atomicamente.
 - Gerenciar o contexto da interação durante o processo.
 - Solicitar os dados necessários para inicializar o widget.
 - Integrar o widget disponibilizado pelo provedor.
@@ -102,7 +102,7 @@ A interação com a Web Interface é organizada em quatro etapas principais:
 1. **Access Interface:** recebe o usuário em `/session/{sessionId}` e valida a `ConnectionSession`.
 2. **Initialize Widget:** prepara os recursos necessários para inicializar o widget (incluindo `clientUserId = connectionId`).
 3. **Provider Interaction:** conduz a interação entre o usuário e o provedor.
-4. **Submit Connection Details:** encaminha as informações obtidas para a API e consome a sessão.
+4. **Submit Connection Details:** encaminha as informações obtidas para a API usando a sessão já consumida em `/access`.
 
 Essas etapas dão continuidade ao processo iniciado em [Initiation Flow](./initiation-flow.md).
 
@@ -118,21 +118,19 @@ A URL contém o identificador opaco da `ConnectionSession`.
 GET /session/{sessionId}
 ```
 
-Ao receber a solicitação, a Web:
+A rota recebe o identificador opaco para iniciar a interface. A autorização efetiva para inicializar o widget ocorre na chamada de acesso descrita na etapa seguinte. Ao preparar a página, a Web:
 
 - Recebe o identificador da sessão.
-- Encaminha uma solicitação à API para validar a `ConnectionSession`.
-- Aguarda a confirmação de que a sessão existe, está `ACTIVE` e dentro do prazo de validade (`ExpiresAt`).
 - Estabelece o contexto necessário para as próximas interações.
 - Disponibiliza a página de conexão.
 
-Caso a sessão seja inválida, expirada, consumida (`CONSUMED`) ou revogada (`REVOKED`), a interface não permite a continuidade do processo.
+Se a sessão for inválida, expirada, consumida (`CONSUMED`) ou revogada (`REVOKED`), a API rejeita a solicitação de acesso ao widget e a interface não permite a continuidade do processo.
 
 Após a validação inicial, a Web pode manter a referência da sessão apenas no contexto da sessão web (cookie seguro), evitando expor o identificador na URL durante as chamadas subsequentes.
 
 A sessão temporária continua sendo controlada pela API no Redis, enquanto a Web mantém somente o contexto necessário para conduzir a interação.
 
-**Resultado:** o usuário possui acesso à interface e pode iniciar o processo de autenticação.
+**Resultado:** o usuário possui acesso à página e pode solicitar a inicialização do widget; isso, por si só, não valida nem consome a sessão.
 
 ### 2. Initialize Widget
 
@@ -142,12 +140,14 @@ Essa etapa é iniciada pela própria Web através de uma solicitação ao BFF, q
 
 A API é responsável por gerar as credenciais temporárias necessárias para inicializar o widget (no caso da Pluggy, o *Connect Token*).
 
-O processo envolve:
+O acesso ao widget e a geração do token são uma única operação de API:
 
 - A Web solicita a inicialização do widget.
 - O BFF encaminha a solicitação à API.
-- A API valida novamente a `ConnectionSession` e recupera o `connectionId` associado.
+- A API recebe `POST /api/v1/connection-sessions/{sessionId}/access`, valida que a `ConnectionSession` está `ACTIVE` e não expirada, e recupera o `connectionId` associado.
 - A API solicita ao provedor a geração do *Connect Token*, informando `clientUserId = connectionId` para vincular o futuro Item criado na Pluggy à `Connection` interna.
+- Após a geração bem-sucedida, a API consome a sessão atomicamente (`ACTIVE` → `CONSUMED`); somente a requisição que conseguir consumi-la recebe o token. Se a geração falhar, a sessão permanece `ACTIVE`.
+- A sessão consumida permanece no Redis até o TTL original de 30 minutos, sem renovação, para permitir a associação com a `Connection` em `/complete` e no encerramento via `onClose`.
 - O provedor disponibiliza o *Connect Token*.
 - A API retorna o resultado à Web.
 - A Web disponibiliza as informações necessárias para o JavaScript inicializar o widget.
@@ -156,7 +156,7 @@ As credenciais permanentes do provedor nunca são disponibilizadas ao navegador.
 
 O *Connect Token* é uma credencial temporária destinada exclusivamente à inicialização do widget, não substituindo as credenciais utilizadas pelo backend para comunicação com o provedor.
 
-**Resultado:** a interface possui os recursos necessários para inicializar o widget com a correlação `clientUserId = connectionId` configurada no provedor.
+**Resultado:** a interface possui os recursos necessários para inicializar o widget com a correlação `clientUserId = connectionId`; a sessão foi consumida atomicamente no acesso.
 
 ### 3. Provider Interaction
 
@@ -184,8 +184,8 @@ Os eventos disponibilizados pelo widget são utilizados para controlar a experi�
 | Event | Purpose |
 |---|---|
 | `onOpen` | Indica que o widget foi aberto. |
-| `onClose` | Indica que o widget foi fechado pelo usuário; se fechado antes da conclusão, dispara o fluxo para marcar a `ConnectionSession` como `REVOKED`. |
-| `onSuccess` | Indica que o widget concluiu a interação com sucesso; dispara a etapa 4 (`Submit Connection Details`) e a transição da `ConnectionSession` para `CONSUMED`. |
+| `onClose` | Indica que o widget foi fechado pelo usuário; se fechado antes da conclusão, a `ConnectionSession` permanece `CONSUMED` e a API transiciona a `Connection` de `PENDING` para `DISCONNECTED`. |
+| `onSuccess` | Indica que o widget concluiu a interação com sucesso; dispara a etapa 4 (`Submit Connection Details`) enviando `provider`, `institutionId` e `institutionName` (sem `itemId`) para `/complete`. |
 | `onError` | Comunica um erro durante a interação. |
 | `onEvent` | Disponibiliza eventos adicionais do processo. |
 
@@ -205,15 +205,14 @@ No caso da Pluggy, o callback fornece os dados do vínculo criado (como o identi
 
 A API é responsável por:
 
-- Validar novamente que a `ConnectionSession` está `ACTIVE` e não expirada.
-- Identificar a `Connection` associada à sessão.
-- Validar as informações recebidas e verificar a correspondência com a `Connection` (confirmando o provedor e a instituição financeira, bem como o `clientUserId = connectionId` quando aplicável).
-- Persistir `ProviderId` e `FinancialInstitutionId` na `Connection` através da operação de domínio `SetProviderDetails(providerId, financialInstitutionId, updatedAt)`.
-- Marcar a `ConnectionSession` como `CONSUMED`, impedindo reutilização ou reenvio posterior.
+- Recuperar a `ConnectionSession` pelo `sessionId` (armazenada no Redis até seu TTL original de 30 minutos após o consumo em `/access`).
+- Utilizar a associação da sessão para localizar a `Connection` correspondente.
+- Registrar os detalhes recebidos (`provider`, `institutionId`, `institutionName`, sem `itemId`) mantendo o status da `Connection` em `PENDING`, sem depender do recebimento prévio do webhook. `InstitutionName` é complementar e não é exigido por `Activate(...)`.
+- Garantir idempotência na submissão repetida com os mesmos dados (`200 OK`) e rejeitar dados divergentes (`409 Conflict`).
 
 Essa atualização **não** ativa a `Connection` nem atribui `ExternalConnectionId` na entidade: o status permanece `PENDING` até que o backend receba a confirmação do provedor via webhook e execute `Activate(externalConnectionId, updatedAt)`.
 
-**Resultado:** a `Connection` passa a possuir `ProviderId` e `FinancialInstitutionId` persistidos em `PENDING`, a `ConnectionSession` é marcada como `CONSUMED` e o fluxo aguarda o [Completion Flow](./completion-flow.md).
+**Resultado:** os detalhes do provedor e da instituição são registrados com a `Connection` em `PENDING`; a `ConnectionSession` já estava `CONSUMED` desde `/access`, e o fluxo aguarda o [Completion Flow](./completion-flow.md).
 
 ---
 
@@ -241,13 +240,7 @@ O BFF não deve reproduzir regras de negócio ou implementar operações que já
 
 A comunicação entre Web e API é realizada através de HTTP.
 
-Como ambas são aplicações independentes, a comunicação entre elas deverá possuir autenticação própria.
-
-A utilização de uma API Key interna é uma possibilidade para identificar e autenticar a aplicação Web perante a API.
-
-Essa credencial deve permanecer exclusivamente nas configurações do servidor e nunca ser disponibilizada ao navegador.
-
-A implementação da autenticação entre serviços será tratada como uma etapa específica de segurança.
+Na v1, não haverá autenticação adicional entre Web e API. O `sessionId` opaco, de uso único e validado/consumido pela API em `/access`, constitui a autorização inicial para essa operação. O navegador não recebe credenciais de comunicação entre serviços.
 
 ---
 
@@ -277,9 +270,9 @@ Ela representa apenas o contexto utilizado pela interface para identificar o pro
 
 A validade e as transições de estado da `ConnectionSession` continuam sendo responsabilidade da API:
 
-- **Validação contínua:** a Web não deve considerar uma sessão válida apenas porque ela foi validada no primeiro acesso (`/session/{sessionId}`). As operações relevantes devem continuar validando a sessão junto ao backend.
-- **Consumo (`CONSUMED`):** ocorre ao concluir o fluxo de `onSuccess` na etapa 4 (`Submit Connection Details`), impedindo novo uso da sessão após o envio dos detalhes.
-- **Revogação (`REVOKED`):** ocorre quando o usuário fecha/cancela o widget antes da conclusão (`onClose`) ou quando uma nova sessão é emitida para a mesma `Connection`.
+- **Consumo atômico (`CONSUMED`):** ocorre na geração do *Connect Token* (`POST /api/v1/connection-sessions/{sessionId}/access`), impedindo que outra requisição obtenha o token. A sessão consumida permanece no Redis até seu TTL original de 30 minutos para permitir a associação com a `Connection` nas etapas seguintes.
+- **Encerramento (`onClose`):** quando o usuário fecha o widget antes da conclusão, a `ConnectionSession` permanece `CONSUMED` e a API transiciona a `Connection` de `PENDING` para `DISCONNECTED`. Se o navegador for fechado abruptamente, a `Connection` permanece `PENDING`.
+- **Revogação (`REVOKED`):** ocorre quando uma sessão ativa é invalidada/substituída antes de ser consumida.
 
 Isso impede que sessões expiradas, consumidas ou revogadas continuem sendo utilizadas.
 
@@ -306,7 +299,7 @@ Os principais cenários considerados são:
 | Consumed or Revoked Session | Impedir a continuidade do processo e a reutilização da sessão. |
 | Widget Initialization Failure | Informar que não foi possível iniciar a autenticação. |
 | Provider Authentication Error | Apresentar uma mensagem apropriada ao usuário. |
-| Widget Closed (`onClose`) | Revogar a sessão (`REVOKED`) quando fechada antes da conclusão e encerrar a interação sem ativar a `Connection`. |
+| Widget Closed (`onClose`) | Manter a sessão como `CONSUMED` e transicionar a `Connection` de `PENDING` para `DISCONNECTED`, sem ativá-la. |
 | API Communication Failure | Informar que ocorreu um problema de comunicação. |
 | Connection Submission Failure | Informar que não foi possível encaminhar as informações. |
 
@@ -338,7 +331,7 @@ As principais considerações são:
 
 - A `ConnectionSession` não deve ser exposta desnecessariamente.
 - A comunicação entre navegador e Web deve utilizar HTTPS.
-- A comunicação entre Web e API deve possuir autenticação própria.
+- Na v1, não há credencial adicional de autenticação entre Web e API; o `sessionId` opaco de uso único autoriza inicialmente o acesso ao fluxo.
 - Credenciais permanentes dos provedores nunca devem ser disponibilizadas ao navegador.
 - O *Connect Token* deve ser utilizado exclusivamente para inicialização do widget.
 - Operações que alteram estado devem possuir proteção contra CSRF.
@@ -353,7 +346,7 @@ A segurança da comunicação entre serviços não substitui a validação das p
 
 ### Feature
 
-- [Connection](./connection.md)
+- [Connection](./overview.md)
 - [Initiation Flow](./initiation-flow.md)
 - [Completion Flow](./completion-flow.md)
 

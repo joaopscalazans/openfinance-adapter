@@ -71,7 +71,7 @@ Cada transição de estado é exposta pela entidade `Connection` como um método
 
 | Method | Allowed from | Description |
 |---|---|---|
-| `SetProviderDetails(providerId, financialInstitutionId, updatedAt)` | `PENDING` | Recebe `ProviderId`, `FinancialInstitutionId` e `UpdatedAt` conjuntamente; não permite preencher apenas um. Mantém o status em `PENDING`, atualiza `UpdatedAt` e pode ser repetida, substituindo ambos os valores anteriores. Após sair de `PENDING`, uma tentativa de preenchimento ou atualização lança `InvalidConnectionOperationException`. |
+| `SetProviderDetails(...)` | `PENDING` | Preenche conjuntamente `ProviderId` e `FinancialInstitutionId`; não permite preencher apenas um. `InstitutionName` é informação complementar e não é obrigatória para `Activate(...)`; a operação deverá ser avaliada/atualizada para contemplar seu armazenamento. Mantém o status em `PENDING` e atualiza `UpdatedAt`. Após sair de `PENDING`, uma tentativa de preenchimento ou atualização lança `InvalidConnectionOperationException`. |
 | `Activate(externalConnectionId, updatedAt)` | `PENDING`, `REQUIRES_REAUTHORIZATION` | Ativa a conexão. Recebe `ExternalConnectionId` e `UpdatedAt`; valida internamente que `ProviderId` e `FinancialInstitutionId` já armazenados na entidade (lançando `InvalidConnectionOperationException` caso ausentes), bem como o `ExternalConnectionId` recebido, estão preenchidos e válidos (não nulos nem vazios). |
 | `RequireReauthorization(updatedAt)` | `ACTIVE` | Marca a conexão como pendente de nova autorização. |
 | `Disconnect(updatedAt)` | `PENDING`, `ACTIVE`, `REQUIRES_REAUTHORIZATION` | Encerra a conexão permanentemente. |

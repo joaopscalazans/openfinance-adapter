@@ -17,7 +17,9 @@ Este documento descreve as regras de negócio e as invariantes que uma sessão t
 ## Integridade do Ciclo de Vida e Uso Único
 
 - Toda sessão recém-criada inicia obrigatoriamente no status `ACTIVE`.
-- Uma sessão só pode ser utilizada com sucesso para concluir a autenticação bancária uma única vez (`CONSUMED`).
+- O acesso que gera o *Connect Token* (`POST /api/v1/connection-sessions/{sessionId}/access`) valida a sessão `ACTIVE` e a consome atomicamente; somente uma requisição recebe o token.
+- Após o consumo, a sessão permanece no Redis até o TTL original de 30 minutos para que `/complete` e `onClose` recuperem sua associação com a `Connection`. Esse período não permite novo acesso ou geração de token.
+- `onClose` não revoga uma sessão consumida. `REVOKED` aplica-se a uma sessão ainda `ACTIVE` invalidada ou substituída antes do consumo.
 - Após transicionar para `CONSUMED` ou `REVOKED`, a sessão atinge um estado terminal:
   - Não pode retornar a `ACTIVE`.
   - Não pode alternar entre `CONSUMED` e `REVOKED`.
@@ -27,7 +29,7 @@ Este documento descreve as regras de negócio e as invariantes que uma sessão t
 ## Regras de Tempo de Vida (TTL e Expiração)
 
 - **Cálculo de Expiração:** Toda sessão possui um prazo de validade estrito de 30 minutos a partir de sua criação: `ExpiresAt = CreatedAt.AddMinutes(30)`.
-- **Janela de Consumo:** Para ser consumida com sucesso, a sessão deve estar dentro do prazo de validade no instante da confirmação (`updatedAt < ExpiresAt`).
+- **Janela de Consumo:** Para ser consumida com sucesso durante `/access`, a sessão deve estar dentro do prazo de validade no instante da confirmação (`updatedAt < ExpiresAt`).
 - **Bloqueio de Sessão Vencida:** Tentativas de consumir uma sessão com `updatedAt >= ExpiresAt` são rejeitadas pelo domínio com `SessionExpiredException`.
 
 ## Relação com o Redis

@@ -24,21 +24,35 @@ O processo de conclusão envolve três componentes principais:
 
 O processo começa quando o provedor envia uma notificação informando que um evento relacionado à conexão ocorreu.
 
-Atualmente, o evento utilizado para identificar a conclusão bem-sucedida da criação do vínculo é `item/created`.
+Atualmente, o evento utilizado para identificar o login bem-sucedido no vínculo é `item/login_succeeded`.
 
 A API disponibiliza um endpoint específico para receber essas notificações.
 
 Nesse momento, o sistema:
 
 - Recebe a notificação enviada pelo provedor.
-- Valida a autenticidade da requisição.
-- Verifica o identificador do evento para garantir processamento idempotente (evitando efeitos repetidos em reentregas).
+- Lê o corpo bruto e valida o header `X-Pluggy-Signature` antes de desserializar o JSON.
+- Verifica o `clientId` e usa `eventId` como chave idempotente persistida.
 - Identifica o tipo de evento recebido.
 - Extrai o identificador externo do recurso (ex.: *Item ID* na Pluggy) e encaminha para a etapa de validação e conclusão.
 
 O payload do webhook representa apenas o gatilho da notificação; suas informações isoladas não são consideradas suficientes para ativar a `Connection`.
 
 **Resultado:** a notificação autenticada é aceita e o processamento idempotente da conclusão é iniciado.
+
+O endpoint implementado é `POST /api/v1/webhooks/pluggy`. Nesta etapa somente `item/login_succeeded` é processado; `item/created` e os outros eventos são reconhecidos e ignorados. O processamento ocorre sincronamente, com deadline interno de oito segundos, sem fila ou worker obrigatório.
+
+### Webhook Signature
+
+A validação segue a especificação oficial Pluggy:
+
+- Header: `X-Pluggy-Signature: t=<timestamp>,v1=<signature>`.
+- Timestamp Unix em segundos; diferença máxima de cinco minutos.
+- HMAC-SHA256 de `<timestamp textual>.<raw request body>`.
+- Chave: secret completo do webhook, incluindo o prefixo `whsec_`.
+- Comparação da assinatura em tempo constante.
+
+JSON só é desserializado depois que a assinatura válida foi confirmada. Assinaturas inválidas retornam `401`; secret não configurado ou falha transitória de processamento retornam `503`.
 
 ### 2. Validate Completion
 
@@ -48,11 +62,11 @@ Durante essa etapa, o sistema:
 
 1. Consulta o Item diretamente na API do provedor utilizando o identificador externo recebido no webhook.
 2. Verifica se o processo externo foi concluído com sucesso no provedor.
-3. Obtém o campo `clientUserId` retornado pelo provedor — configurado com o `connectionId` durante a geração do *Connect Token* no [Web Interface Flow](./web-interface-flow.md) — e recupera a `Connection` correspondente no banco de dados.
+3. Usa o `clientUserId` do payload autenticado do evento — configurado com o `connectionId` dentro de `options` ao gerar o *Connect Token* — para recuperar a `Connection` correspondente. A consulta `GET /items/{itemId}` confirma os dados atuais do Item; não depende de `clientUserId` no retorno dessa consulta.
 4. Verifica se a `Connection` já está em estado `ACTIVE` (tratando reentregas de forma idempotente sem executar nova transição).
-5. Verifica se `ProviderId` e `FinancialInstitutionId` já foram persistidos na `Connection` pela etapa 4 do fluxo web (*Submit Connection Details*):
-   - **Condição de corrida (*race condition*):** caso o webhook `item/created` chegue antes de a interface web concluir o envio dos detalhes (`ProviderId` / `FinancialInstitutionId` ainda nulos), a API **retorna `503 Service Unavailable`** para que a Pluggy execute seu mecanismo nativo de *retry* posteriormente.
-6. Compara as informações retornadas pelo provedor (provedor e instituição financeira/conector) com os dados armazenados na `Connection`, garantindo consistência entre o vínculo externo e o registro interno.
+5. Verifica se `ProviderId` e `FinancialInstitutionId` já foram persistidos na `Connection` pela etapa 4 do fluxo web (*Submit Connection Details*), que usa a sessão consumida anteriormente em `/access`:
+   - **Condição de corrida (*race condition*):** caso o webhook `item/login_succeeded` chegue antes de a interface web concluir o envio dos detalhes (`ProviderId` / `FinancialInstitutionId` ainda nulos), a API **retorna `503 Service Unavailable`** para que a Pluggy execute seu mecanismo nativo de *retry* posteriormente.
+6. Compara o conector retornado pelo Item com `FinancialInstitutionId` e confirma que `ProviderId` é `pluggy`.
 
 Caso as informações sejam inconsistentes ou inválidas, a ativação não é realizada.
 
@@ -103,7 +117,7 @@ A funcionalidade Completion possui responsabilidades distribuídas entre seus co
 |---|---|
 | Provider Webhook | Comunicar eventos relacionados ao processo de conexão e realizar *retry* nativo em respostas `503`. |
 | Webhook API | Receber, autenticar e encaminhar as notificações, retornando os status HTTP adequados (incluindo `503` em *race condition*). |
-| Provider Integration | Consultar o provedor, recuperar os dados atualizados do Item (incluindo `clientUserId`) e traduzi-los para modelos independentes de provedor. |
+| Provider Integration | Consultar o provedor e traduzir o estado atual do Item para modelos independentes de provedor. `clientUserId` é lido do payload autenticado do webhook, não da resposta `GET /items/{itemId}`. |
 | Application | Orquestrar a correlação, garantir idempotência do handler e validar a consistência das informações antes de chamar o domínio. |
 | Connection Domain | Validar as invariantes de `Activate(externalConnectionId, updatedAt)`, persistir `ExternalConnectionId` na transição e proteger o ciclo de vida. |
 
@@ -127,11 +141,13 @@ Por isso, o handler de webhook deve ser **estritamente idempotente**: o processa
 
 O domínio mantém `ExternalConnectionId` nulo durante o estado `PENDING` e o atribui apenas no momento de `Activate(...)`.
 
-A correlação entre o Item criado no provedor e a `Connection` interna ocorre por meio do `clientUserId = connectionId` configurado na geração do *Connect Token* (no [Web Interface Flow](./web-interface-flow.md)) e retornado na consulta ao Item do provedor.
+A correlação entre o Item criado no provedor e a `Connection` interna ocorre por meio do `clientUserId = connectionId` configurado na geração do *Connect Token* (no [Web Interface Flow](./web-interface-flow.md)) e incluído no payload autenticado dos eventos `item/*`.
+
+O webhook somente ativa quando a consulta Pluggy retorna `status = UPDATED` e `executionStatus = SUCCESS` ou `PARTIAL_SUCCESS`. Em particular, `item/login_succeeded` é uma notificação de login bem-sucedido, não substitui a consulta do Item nem determina sozinho seu estado. Se o Item ainda estiver `UPDATING`, o endpoint retorna `503` para reentrega; estados permanentes incompatíveis são reconhecidos sem ativação.
 
 ### Session Independence
 
-O processamento do webhook **não depende** de uma `ConnectionSession` ainda ativa no Redis. Mesmo que a sessão já tenha sido marcada como `CONSUMED` na etapa 4 ou expirado após os 30 minutos, o `Completion Flow` conclui a ativação normalmente.
+O processamento do webhook **não depende** de uma `ConnectionSession` ainda ativa no Redis. Mesmo que a sessão já tenha sido marcada como `CONSUMED` no acesso/geração do *Connect Token* (`POST /api/v1/connection-sessions/{sessionId}/access`) ou expirado após os 30 minutos, o `Completion Flow` conclui a ativação normalmente.
 
 ### Provider Independence
 
@@ -143,7 +159,7 @@ A camada de infraestrutura/integração é responsável por interpretar o webhoo
 
 ## Out of Scope / Future Work
 
-Esta especificação cobre exclusivamente a ativação inicial de uma nova `Connection` (`PENDING` -> `ACTIVE` a partir do evento `item/created`).
+Esta especificação cobre exclusivamente a ativação inicial de uma nova `Connection` (`PENDING` -> `ACTIVE` a partir do evento `item/login_succeeded`).
 
 Ficam fora do escopo inicial, previstos como evolução futura:
 
@@ -157,7 +173,7 @@ Ficam fora do escopo inicial, previstos como evolução futura:
 
 ### Feature
 
-- [Connection](./connection.md)
+- [Connection](./overview.md)
 - [Initiation Flow](./initiation-flow.md)
 - [Web Interface Flow](./web-interface-flow.md)
 

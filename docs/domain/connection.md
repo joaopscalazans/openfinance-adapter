@@ -24,6 +24,7 @@ Connection
     Id
     UserId
     FinancialInstitutionId
+    InstitutionName
     ProviderId
     ExternalConnectionId
     Status
@@ -38,6 +39,7 @@ Connection
 | `Id` | Identificador interno único da conexão gerado pela aplicação. |
 | `UserId` | Identifica o usuário proprietário da conexão. |
 | `FinancialInstitutionId` | Identifica a instituição financeira conectada (ex.: Banco Inter, Itaú, Nubank). Pode ser `null` durante `PENDING` até o preenchimento conjunto com `ProviderId`; é validado internamente por `Activate(...)` e obrigatório para ativação. |
+| `InstitutionName` | Nome de apresentação da instituição financeira, armazenado como informação complementar. **Não** é obrigatório para a ativação (`Activate(...)` não o exige). |
 | `ProviderId` | Identifica o provedor de Open Finance utilizado como intermediário técnico (ex.: Pluggy). Pode ser `null` durante `PENDING` até o preenchimento conjunto com `FinancialInstitutionId`; é validado internamente por `Activate(...)` e obrigatório para ativação. |
 | `ExternalConnectionId` | Identificador da conexão no sistema do provedor (ex.: *Item ID* na Pluggy). É tratado como um identificador opaco pelo domínio. Obrigatório para ativação. |
 | `Status` | Estado atual da conexão dentro do seu ciclo de vida. |
@@ -55,7 +57,7 @@ A entidade e o domínio são responsáveis por:
 - **Rastreabilidade técnica:** Manter a referência ao provedor utilizado e armazenar o identificador externo da conexão gerado por ele.
 - **Controle de ciclo de vida:** Manter o estado atual da conexão (`Status`) e proteger as regras válidas de transição de estado.
 - **Garantia de invariantes:** Impedir alterações que violem as invariantes da conexão.
-- **Preenchimento dos detalhes:** Permitir preencher ou atualizar conjuntamente `ProviderId` e `FinancialInstitutionId` via `SetProviderDetails(providerId, financialInstitutionId, updatedAt)` somente enquanto a conexão estiver `PENDING`. A operação mantém o status em `PENDING`, atualiza `UpdatedAt` e substitui ambos os valores em cada chamada bem-sucedida; chamadas repetidas são permitidas nesse status. Após sair de `PENDING`, a operação lança `InvalidConnectionOperationException`.
+- **Preenchimento dos detalhes:** Permitir preencher ou atualizar conjuntamente `ProviderId` e `FinancialInstitutionId` via `SetProviderDetails(...)` somente enquanto a conexão estiver `PENDING`. `InstitutionName` é informação complementar, não obrigatória para `Activate(...)`; a operação, a persistência e as camadas de Application/testes deverão ser avaliadas e atualizadas para contemplar seu registro. A assinatura final permanece sujeita a essa atualização. A operação mantém o status em `PENDING`, atualiza `UpdatedAt` e, após sair desse status, lança `InvalidConnectionOperationException`.
 - **Pré-condições de ativação:** Exigir `ProviderId`, `ExternalConnectionId` e `FinancialInstitutionId` válidos para transição para o estado `ACTIVE`. `Activate(externalConnectionId, updatedAt)` recebe apenas `ExternalConnectionId` e `UpdatedAt` e valida os valores de `ProviderId` e `FinancialInstitutionId` já armazenados na entidade.
 
 O domínio não é responsável por:
@@ -72,6 +74,6 @@ O domínio não é responsável por:
 
 1. **Identificadores na criação:** Uma conexão é criada no estado inicial `PENDING` sem identificador de instituição financeira (`FinancialInstitutionId` nulo), sem identificador externo (`ExternalConnectionId` nulo) e sem provedor (`ProviderId` nulo). A seleção da instituição bancária e a respectiva escolha do provedor de Open Finance ocorrem durante a interação do usuário no fluxo de conexão.
 2. **Provedor como intermediário:** O provedor de Open Finance atua exclusivamente como facilitador do canal de acesso. A conexão não pertence ao provedor.
-3. **Preenchimento dos identificadores:** Após a seleção da instituição financeira, `ProviderId` e `FinancialInstitutionId` são definidos ou atualizados conjuntamente por uma operação própria enquanto a conexão está `PENDING`. Essa operação não muda o status e atualiza `UpdatedAt`; pode ser repetida em `PENDING`, substituindo ambos os valores. Após sair desse status, novas tentativas lançam uma exceção de domínio.
+3. **Preenchimento dos detalhes:** Após a seleção da instituição financeira, `ProviderId` e `FinancialInstitutionId` são definidos ou atualizados conjuntamente por uma operação própria enquanto a conexão está `PENDING`. `InstitutionName` pode ser armazenado como informação complementar e não é obrigatório para `Activate(...)`; a atualização de `SetProviderDetails(...)`, da persistência, da Application e dos testes para contemplá-lo deverá ser avaliada. Essa operação não muda o status e atualiza `UpdatedAt`; após sair de `PENDING`, novas tentativas lançam uma exceção de domínio.
 4. **Condição para ativação:** A presença conjunta de um `ProviderId` válido, de um `ExternalConnectionId` válido e de um `FinancialInstitutionId` válido é obrigatória para mudar o status para `ACTIVE`. `Activate(externalConnectionId, updatedAt)` recebe `ExternalConnectionId` e `UpdatedAt` e valida internamente os valores de `ProviderId` e `FinancialInstitutionId` armazenados na entidade. A ativação a partir de `REQUIRES_REAUTHORIZATION` continua permitida com os detalhes já existentes.
 5. **Identificadores:** `UserId`, `FinancialInstitutionId`, `ProviderId` e `ExternalConnectionId` são tratados como identificadores opacos pelo domínio nesta versão.

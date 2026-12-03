@@ -53,20 +53,21 @@ Durante essa etapa:
 
 - A sessão recebida pela URL é validada junto à API.
 - A API solicita ao provedor os recursos de inicialização do widget (no caso da Pluggy, o *Connect Token*), enviando `clientUserId = connectionId` para permitir a correlação do vínculo no provedor com a `Connection` interna.
+- Ao acessar `POST /api/v1/connection-sessions/{sessionId}/access`, a API valida a sessão `ACTIVE`, gera o *Connect Token* e consome a sessão atomicamente (`ACTIVE` → `CONSUMED`). A sessão permanece no Redis até o TTL original de 30 minutos para que `/complete` e o encerramento via `onClose` possam recuperar a associação com a `Connection`.
 - O usuário acessa o widget disponibilizado pela Pluggy, seleciona sua instituição financeira e realiza a autenticação e autorização.
 - Ao concluir a interação (`onSuccess`), a interface comunica-se com a API (via BFF) enviando as informações obtidas no widget.
-- A API valida a sessão, verifica a correspondência com a `Connection`, persiste `ProviderId` e `FinancialInstitutionId` na entidade `Connection` mantendo seu status em `PENDING`, e marca a `ConnectionSession` como `CONSUMED`.
-- Caso o usuário feche/cancele o widget antes da conclusão (`onClose`) ou uma nova sessão seja emitida para a mesma conexão, a `ConnectionSession` é marcada como `REVOKED`.
+- A API recupera a sessão já `CONSUMED`, verifica a correspondência com a `Connection` e registra os detalhes da instituição, mantendo o status da `Connection` em `PENDING`.
+- Caso o usuário feche/cancele o widget antes da conclusão (`onClose`), a sessão permanece `CONSUMED` e a API transiciona a `Connection` de `PENDING` para `DISCONNECTED`. `REVOKED` aplica-se a sessões ativas invalidadas ou substituídas antes do consumo.
 
 O `ExternalConnectionId` permanece nulo durante `PENDING` e só é atribuído no momento da ativação pelo domínio (`Activate`).
 
-**Resultado:** a `Connection` passa a possuir `ProviderId` e `FinancialInstitutionId` preenchidos em `PENDING`, a sessão web é consumida e o processo aguarda a confirmação do provedor via webhook.
+**Resultado:** a `Connection` passa a possuir os detalhes do provedor e da instituição preenchidos em `PENDING`; a sessão já foi consumida no acesso/geração do *Connect Token* e o processo aguarda a confirmação do provedor via webhook.
 
 Documentação: [Web Interface Flow](./web-interface-flow.md).
 
 ### 3. Complete Connection
 
-A conclusão da conexão depende da confirmação enviada pelo provedor através de webhooks (atualmente `item/created`).
+A conclusão da conexão depende da confirmação enviada pelo provedor através de webhooks (atualmente `item/login_succeeded`).
 
 O webhook representa a confirmação externa de que o processo de autenticação foi concluído.
 
@@ -125,7 +126,7 @@ Suas principais responsabilidades são:
 - Controlar a validade e a utilização da sessão (`ACTIVE`, `CONSUMED`, `REVOKED`).
 - Impedir a reutilização de sessões expiradas, consumidas ou revogadas.
 
-A sessão possui um ciclo de vida independente da `Connection`: é consumida (`CONSUMED`) quando o fluxo web é concluído (`onSuccess`), ou revogada (`REVOKED`) quando o usuário fecha o widget (`onClose`) ou inicia uma nova sessão.
+A sessão possui um ciclo de vida independente da `Connection`: é consumida atomicamente no acesso/geração do *Connect Token* em `/access` e permanece no Redis até o TTL original de 30 minutos. O `onClose` não altera seu estado; uma sessão ativa invalidada ou substituída antes do consumo pode ser revogada (`REVOKED`).
 
 Sua validade controla o acesso ao fluxo web, não a ativação da `Connection`. Portanto, o processamento do webhook não depende de uma sessão ainda ativa.
 
@@ -157,7 +158,7 @@ A funcionalidade Connection possui responsabilidades distribuídas entre suas et
 |---|---|
 | Initiate Connection | Criar a `Connection` (`PENDING`) e preparar a `ConnectionSession` temporária no Redis. |
 | Web Interface | Conduzir a autenticação no widget, solicitar o Connect Token com `clientUserId = connectionId` e enviar os detalhes de provedor/instituição à API. |
-| Connection API | Validar a sessão, persistir `ProviderId` e `FinancialInstitutionId` na `Connection` e atualizar o status da sessão (`CONSUMED` / `REVOKED`). |
+| Connection API | Validar e consumir atomicamente a sessão em `/access`, registrar os detalhes da instituição em `/complete` e, em `onClose`, manter a sessão `CONSUMED` enquanto transiciona a `Connection` de `PENDING` para `DISCONNECTED`. |
 | Provider Webhook | Comunicar a confirmação externa do processo de autenticação. |
 | Connection Domain | Garantir a integridade dos dados e validar as invariantes necessárias para a ativação (`Activate`). |
 
