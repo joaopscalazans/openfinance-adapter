@@ -1,7 +1,6 @@
 # 📄  OpenFinanceAdapter 
 
 > 🚧 **Status:** Em desenvolvimento
-
 ## 1. O que é o OpenFinanceAdapter?
 
 O **OpenFinanceAdapter** é um serviço simplificado de integração financeira. Ele funciona como uma "ponte única" entre a aplicação e os provedores de Open Finance (inicialmente a **Pluggy**).
@@ -148,3 +147,75 @@ Após acessar a sessão, se a interação for encerrada sem completar o vínculo
   ```
 
 ---
+## Como rodar localmente
+
+### Requisitos
+
+- **Docker Desktop** (Windows/macOS) ou **Docker Engine** e Docker Compose v2 (Linux), para a execução recomendada.
+- Para executar a API diretamente na máquina: **.NET SDK 10** e **Redis 7**.
+- Credenciais da **Pluggy** para testar a integração com o provedor. O projeto pode ser iniciado sem credenciais, mas as chamadas que dependem da Pluggy não funcionarão.
+- Git para clonar o repositório.
+
+### Opção 1: Docker Compose (recomendada)
+
+1. Clone o repositório e entre na pasta:
+
+   ```bash
+   git clone https://github.com/joaopscalazans/openfinance-adapter.git
+   cd openfinance-adapter
+   ```
+
+2. Crie seu arquivo de configuração local:
+
+   ```bash
+   cp .env.example .env
+   ```
+
+   Edite o `.env` e substitua os valores de exemplo pelas credenciais Pluggy. Confira se a URL está sem espaços extras ou aspas, por exemplo:
+
+   ```dotenv
+   Pluggy__ClientId=seu_client_id
+   Pluggy__ClientSecret=seu_client_secret
+   Pluggy__BaseUrl=https://api.pluggy.ai
+   ```
+
+   O `.env` contém credenciais: não compartilhe nem faça commit desse arquivo.
+
+3. Construa a imagem e inicie a API e o Redis:
+
+   ```bash
+   docker compose up --build
+   ```
+
+4. A API fica disponível em <http://localhost:5000>. Em ambiente de desenvolvimento, a especificação OpenAPI fica em <http://localhost:5000/openapi/v1.json>.
+
+Para encerrar os serviços, pressione `Ctrl+C` e execute `docker compose down`.
+
+### Opção 2: executar com .NET CLI
+
+1. Clone o repositório e entre na pasta, caso ainda não tenha feito isso. Inicie o Redis localmente na porta `6379`. Se preferir usar Docker apenas para o Redis, execute na raiz do projeto:
+
+   ```bash
+   docker compose up -d redis
+   ```
+
+2. No Linux ou macOS, configure as variáveis de ambiente no terminal. Use credenciais Pluggy válidas para testar a integração; sem elas, a aplicação pode iniciar, mas as chamadas ao provedor falharão.
+
+   ```bash
+   export ConnectionStrings__Redis=localhost:6379
+   export Pluggy__ClientId=seu_client_id
+   export Pluggy__ClientSecret=seu_client_secret
+   export Pluggy__BaseUrl=https://api.pluggy.ai
+   ```
+
+   No PowerShell, use `$env:ConnectionStrings__Redis="localhost:6379"`, `$env:Pluggy__ClientId="seu_client_id"`, `$env:Pluggy__ClientSecret="seu_client_secret"` e `$env:Pluggy__BaseUrl="https://api.pluggy.ai"`.
+
+3. Na raiz do projeto, restaure dependências e execute a API:
+
+   ```bash
+   dotnet run --project src/Api/Api.csproj --launch-profile http
+   ```
+
+   O perfil `http` disponibiliza a API em <http://localhost:5063>; a especificação OpenAPI fica em <http://localhost:5063/openapi/v1.json>.
+
+Para parar a API, pressione `Ctrl+C`. Se iniciou o Redis pelo Compose, pare-o com `docker compose down`.
