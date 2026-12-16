@@ -1,6 +1,7 @@
 # 📄  OpenFinanceAdapter 
 
-> 🚧 **Status:** Em desenvolvimento
+> MVP Funcional
+
 ## 1. O que é o OpenFinanceAdapter?
 
 O **OpenFinanceAdapter** é um serviço simplificado de integração financeira. Ele funciona como uma "ponte única" entre a aplicação e os provedores de Open Finance (inicialmente a **Pluggy**).
