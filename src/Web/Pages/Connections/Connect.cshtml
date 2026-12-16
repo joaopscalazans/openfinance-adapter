@@ -1,0 +1,26 @@
+@page "/session/{sessionId}"
+@model Web.Pages.Connections.ConnectModel
+@{
+    ViewData["Title"] = "Conectar instituição";
+}
+
+<section class="connection-card"
+         data-access-url="@Url.Page("/Connections/Connect", "Access", new { sessionId = Model.SessionId })"
+         data-complete-url="@Url.Page("/Connections/Connect", "Complete", new { sessionId = Model.SessionId })"
+         data-close-url="@Url.Page("/Connections/Connect", "Close", new { sessionId = Model.SessionId })">
+    @Html.AntiForgeryToken()
+    <div class="brand-mark" aria-hidden="true">OF</div>
+    <p class="eyebrow">OpenFinance</p>
+    <h1>Conecte sua instituição financeira</h1>
+    <p class="intro">A conexão é feita com segurança pelo Pluggy. Suas credenciais bancárias não são compartilhadas com este aplicativo.</p>
+    <p id="connection-status" class="status" role="status" aria-live="polite">
+        Quando estiver pronto, inicie a conexão para escolher sua instituição.
+    </p>
+    <button id="connect-button" class="primary-button" type="button">Iniciar conexão</button>
+    <p class="fine-print">Você pode fechar esta página a qualquer momento.</p>
+</section>
+
+@section Scripts {
+    <script src="https://cdn.pluggy.ai/pluggy-connect/v2.7.0/pluggy-connect.js"></script>
+    <script type="module" src="~/js/connections/connect.js" asp-append-version="true"></script>
+}
